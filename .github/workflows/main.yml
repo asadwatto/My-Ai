@@ -23,14 +23,18 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Install Pillow
-        run: pip install --quiet Pillow
+      - name: Install Pillow Safely
+        run: |
+          python3 -m pip install --quiet Pillow --break-system-packages 2>/dev/null \
+            || python3 -m pip install --quiet Pillow 2>/dev/null \
+            || (sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil)
 
       - name: "[2/4] Compile 43s Flow classes.dex (Part 1 & Part 2)"
         run: |
           set -e
-          ANDROID_JAR=$(ls -d "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -n 1)
-          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          ANDROID_JAR=$(ls -d "$SDK_ROOT"/platforms/android-*/android.jar | sort -V | tail -n 1)
+          BUILD_TOOLS=$(ls -d "$SDK_ROOT"/build-tools/* | sort -V | tail -n 1)
           D8="$BUILD_TOOLS/d8"
 
           mkdir -p out/V1_Clean_Fast out/V2_Ultra_Auto build_v1 build_v2
@@ -50,37 +54,47 @@ jobs:
             src_v2_ultra/com/ad/mod/AdUltraEngine.java
           "$D8" --lib "$ANDROID_JAR" --min-api 21 --output out/V2_Ultra_Auto build_v2/com/ad/mod/*.class
 
-      - name: "[3/4] Assemble Included Base APK & Build Signed APKs"
+      - name: "[3/4] Join Release part01..part08 & Build Signed APKs"
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
           mkdir -p /tmp/input_apk /tmp/final_apks
 
-          # 1. Join pre-bundled <19MB parts from apk/ folder automatically!
+          REL_TAG=$(gh release list --repo "${{ github.repository }}" --limit 1 --json tagName -q '.[0].tagName' || true)
+          echo "Detected Release Tag: $REL_TAG"
+
           if ls apk/*.part* >/dev/null 2>&1; then
-            echo "Joining pre-bundled apk/*.part* into /tmp/base_clean.apk..."
-            cat $(ls apk/*.part* | sort) > /tmp/base_clean.apk
+            echo "Joining repo apk/*.part*..."
+            cat $(ls apk/*.part* | sort -V) > /tmp/base_clean.apk
           else
-            # Fallback: check GitHub Releases if apk/ folder wasn't uploaded
-            gh release download --repo "${{ github.repository }}" --pattern "*.apk*" --dir /tmp/input_apk --clobber || true
+            if [ -n "$REL_TAG" ]; then
+              gh release download "$REL_TAG" --repo "${{ github.repository }}" --pattern "*part*" --dir /tmp/input_apk --clobber || true
+              gh release download "$REL_TAG" --repo "${{ github.repository }}" --pattern "*.apk" --dir /tmp/input_apk --clobber || true
+            fi
             rm -f /tmp/input_apk/AD_AI_V*.apk /tmp/input_apk/AD_Mod_*.apk
-            if ls /tmp/input_apk/*"AD AI1"* >/dev/null 2>&1; then
+
+            if ls /tmp/input_apk/*.part* >/dev/null 2>&1; then
+              echo "Joining Release base_orig.apk.part01..08 into full APK..."
+              cat $(ls /tmp/input_apk/*.part* | sort -V) > /tmp/base_clean.apk
+            elif ls /tmp/input_apk/*"AD AI1"* >/dev/null 2>&1; then
               cat /tmp/input_apk/*"AD AI1"* /tmp/input_apk/*"AD AI2"* /tmp/input_apk/*"AD AI3"* > /tmp/base_clean.apk
             else
               FIRST_APK=$(find /tmp/input_apk -maxdepth 1 -name "*.apk" | head -n 1 || true)
               if [ -z "$FIRST_APK" ]; then
-                echo "Base APK nahi mili! apk/ folder upload karein ya Release mein APK daalein."
-                exit 0
+                echo "ERROR: Release mein part01..part08 ya Base APK nahi mili!"
+                exit 1
               fi
               cp "$FIRST_APK" /tmp/base_clean.apk
             fi
           fi
 
           ls -lh /tmp/base_clean.apk
+          python3 -c "import zipfile; z=zipfile.ZipFile('/tmp/base_clean.apk'); print('Verified Base APK entries:', len(z.namelist()))"
 
-          export ADAI_ANDROID_JAR=$(ls -d "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -n 1)
-          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          export ADAI_ANDROID_JAR=$(ls -d "$SDK_ROOT"/platforms/android-*/android.jar | sort -V | tail -n 1)
+          BUILD_TOOLS=$(ls -d "$SDK_ROOT"/build-tools/* | sort -V | tail -n 1)
 
           keytool -genkey -v -keystore /tmp/adai.keystore -storepass android \
             -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
@@ -94,21 +108,13 @@ jobs:
             "$BUILD_TOOLS" \
             "/tmp/adai.keystore"
 
-          # Auto-publish or update Release v1.0 with the ready Signed APKs!
-          if [[ "${{ github.event_name }}" != "release" ]]; then
-            if gh release view v1.0 --repo "${{ github.repository }}" >/dev/null 2>&1; then
-              gh release upload v1.0 /tmp/final_apks/*.apk --repo "${{ github.repository }}" --clobber
-            else
-              gh release create v1.0 /tmp/final_apks/*.apk \
-                --repo "${{ github.repository }}" \
-                --title "AD AI 43s Ready Signed APKs (v1.0)" \
-                --notes "Ready-to-install Cloned Signed APKs (43-Second Video Interface - Part 1 & Part 2)."
-            fi
+          if [ -n "$REL_TAG" ]; then
+            gh release upload "$REL_TAG" /tmp/final_apks/*.apk --repo "${{ github.repository }}" --clobber
           else
-            REL_TAG=$(gh release list --repo "${{ github.repository }}" --limit 1 --json tagName -q '.[0].tagName' || true)
-            if [ -n "$REL_TAG" ]; then
-              gh release upload "$REL_TAG" /tmp/final_apks/*.apk --repo "${{ github.repository }}" --clobber
-            fi
+            gh release create v1 /tmp/final_apks/*.apk \
+              --repo "${{ github.repository }}" \
+              --title "AD AI 43s Signed APKs" \
+              --notes "Ready Cloned Signed APKs (43s Style - Part 1 & Part 2)"
           fi
 
       - name: "[4/4] Upload Signed APKs Artifact"
