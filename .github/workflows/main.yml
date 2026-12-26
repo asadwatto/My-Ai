@@ -1,0 +1,119 @@
+name: Build AD AI 43s Style (Part 1 & Part 2)
+
+on:
+  push:
+    branches: [ "*" ]
+  release:
+    types: [ published, edited ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-adai-apks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: "[1/4] Checkout & Setup JDK 17 + Pillow"
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install Pillow
+        run: pip install --quiet Pillow
+
+      - name: "[2/4] Compile 43s Flow classes.dex (Part 1 & Part 2)"
+        run: |
+          set -e
+          ANDROID_JAR=$(ls -d "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -n 1)
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          D8="$BUILD_TOOLS/d8"
+
+          mkdir -p out/V1_Clean_Fast out/V2_Ultra_Auto build_v1 build_v2
+
+          javac -source 1.8 -target 1.8 -bootclasspath "$ANDROID_JAR" -classpath "$ANDROID_JAR" \
+            -d build_v1 \
+            src_common/com/ad/mod/AdInitProvider.java \
+            src_v1_clean/com/ad/mod/AdBootstrap.java \
+            src_v1_clean/com/ad/mod/AdCleanEngine.java \
+            src_v2_ultra/com/ad/mod/AdUltraEngine.java
+          "$D8" --lib "$ANDROID_JAR" --min-api 21 --output out/V1_Clean_Fast build_v1/com/ad/mod/*.class
+
+          javac -source 1.8 -target 1.8 -bootclasspath "$ANDROID_JAR" -classpath "$ANDROID_JAR" \
+            -d build_v2 \
+            src_common/com/ad/mod/AdInitProvider.java \
+            src_v2_ultra/com/ad/mod/AdBootstrap.java \
+            src_v2_ultra/com/ad/mod/AdUltraEngine.java
+          "$D8" --lib "$ANDROID_JAR" --min-api 21 --output out/V2_Ultra_Auto build_v2/com/ad/mod/*.class
+
+      - name: "[3/4] Assemble Included Base APK & Build Signed APKs"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          mkdir -p /tmp/input_apk /tmp/final_apks
+
+          # 1. Join pre-bundled <19MB parts from apk/ folder automatically!
+          if ls apk/*.part* >/dev/null 2>&1; then
+            echo "Joining pre-bundled apk/*.part* into /tmp/base_clean.apk..."
+            cat $(ls apk/*.part* | sort) > /tmp/base_clean.apk
+          else
+            # Fallback: check GitHub Releases if apk/ folder wasn't uploaded
+            gh release download --repo "${{ github.repository }}" --pattern "*.apk*" --dir /tmp/input_apk --clobber || true
+            rm -f /tmp/input_apk/AD_AI_V*.apk /tmp/input_apk/AD_Mod_*.apk
+            if ls /tmp/input_apk/*"AD AI1"* >/dev/null 2>&1; then
+              cat /tmp/input_apk/*"AD AI1"* /tmp/input_apk/*"AD AI2"* /tmp/input_apk/*"AD AI3"* > /tmp/base_clean.apk
+            else
+              FIRST_APK=$(find /tmp/input_apk -maxdepth 1 -name "*.apk" | head -n 1 || true)
+              if [ -z "$FIRST_APK" ]; then
+                echo "Base APK nahi mili! apk/ folder upload karein ya Release mein APK daalein."
+                exit 0
+              fi
+              cp "$FIRST_APK" /tmp/base_clean.apk
+            fi
+          fi
+
+          ls -lh /tmp/base_clean.apk
+
+          export ADAI_ANDROID_JAR=$(ls -d "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -n 1)
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+
+          keytool -genkey -v -keystore /tmp/adai.keystore -storepass android \
+            -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=ADAI, OU=Mobile, O=ADAI, L=City, S=State, C=PK"
+
+          python3 scripts/build_adai_apk.py \
+            "/tmp/base_clean.apk" \
+            "out/V1_Clean_Fast/classes.dex" \
+            "out/V2_Ultra_Auto/classes.dex" \
+            "/tmp/final_apks" \
+            "$BUILD_TOOLS" \
+            "/tmp/adai.keystore"
+
+          # Auto-publish or update Release v1.0 with the ready Signed APKs!
+          if [[ "${{ github.event_name }}" != "release" ]]; then
+            if gh release view v1.0 --repo "${{ github.repository }}" >/dev/null 2>&1; then
+              gh release upload v1.0 /tmp/final_apks/*.apk --repo "${{ github.repository }}" --clobber
+            else
+              gh release create v1.0 /tmp/final_apks/*.apk \
+                --repo "${{ github.repository }}" \
+                --title "AD AI 43s Ready Signed APKs (v1.0)" \
+                --notes "Ready-to-install Cloned Signed APKs (43-Second Video Interface - Part 1 & Part 2)."
+            fi
+          else
+            REL_TAG=$(gh release list --repo "${{ github.repository }}" --limit 1 --json tagName -q '.[0].tagName' || true)
+            if [ -n "$REL_TAG" ]; then
+              gh release upload "$REL_TAG" /tmp/final_apks/*.apk --repo "${{ github.repository }}" --clobber
+            fi
+          fi
+
+      - name: "[4/4] Upload Signed APKs Artifact"
+        uses: actions/upload-artifact@v4
+        with:
+          name: AD-AI-43s-Signed-APKs
+          path: /tmp/final_apks/*.apk
+          if-no-files-found: ignore
