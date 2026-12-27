@@ -3,8 +3,6 @@ name: Build AD AI V4 (Fast Contact Info + Clean Settings)
 on:
   push:
     branches: [ "*" ]
-  release:
-    types: [ published, edited ]
   workflow_dispatch:
 
 permissions:
@@ -14,7 +12,7 @@ jobs:
   build-adai-apks:
     runs-on: ubuntu-latest
     steps:
-      - name: "[1/4] Checkout & Setup JDK 17 + Pillow"
+      - name: "[1/3] Checkout & Setup JDK 17 + Pillow"
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
@@ -29,7 +27,7 @@ jobs:
             || python3 -m pip install --quiet Pillow 2>/dev/null \
             || (sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil)
 
-      - name: "[2/4] Compile V4 Fast Engine classes.dex"
+      - name: "[2/3] Compile V4 Fast Engine classes.dex"
         run: |
           set -e
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
@@ -54,24 +52,32 @@ jobs:
             src_v2_ultra/com/ad/mod/AdUltraEngine.java
           "$D8" --lib "$ANDROID_JAR" --min-api 21 --output out/V2_Ultra_Auto build_v2/com/ad/mod/*.class
 
-      - name: "[3/4] Join Release part01..part08 & Build Signed APKs"
+      - name: "[3/3] Build Signed V4 APKs & Publish Fresh Release"
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
           mkdir -p /tmp/input_apk /tmp/final_apks
 
-          REL_TAG=$(gh release list --repo "${{ github.repository }}" --limit 1 --json tagName -q '.[0].tagName' || true)
-          echo "Detected Release Tag: $REL_TAG"
-
           if ls apk/*.part* >/dev/null 2>&1; then
             cat $(ls apk/*.part* | sort -V) > /tmp/base_clean.apk
           else
-            if [ -n "$REL_TAG" ]; then
-              gh release download "$REL_TAG" --repo "${{ github.repository }}" --pattern "*part*" --dir /tmp/input_apk --clobber || true
-              gh release download "$REL_TAG" --repo "${{ github.repository }}" --pattern "*.apk" --dir /tmp/input_apk --clobber || true
-            fi
-            rm -f /tmp/input_apk/AD_AI_V*.apk /tmp/input_apk/AD_Mod_*.apk
+            for TAG in $(gh release list --repo "${{ github.repository }}" --limit 20 --json tagName -q '.[].tagName'); do
+              if [ "$TAG" = "v4-latest" ]; then
+                continue
+              fi
+              gh release download "$TAG" --repo "${{ github.repository }}" --pattern "*part*" --dir /tmp/input_apk --clobber 2>/dev/null || true
+              if ls /tmp/input_apk/*.part* >/dev/null 2>&1; then
+                echo "Found APK parts in release: $TAG"
+                break
+              fi
+              gh release download "$TAG" --repo "${{ github.repository }}" --pattern "*.apk" --dir /tmp/input_apk --clobber 2>/dev/null || true
+              rm -f /tmp/input_apk/AD_AI_*.apk /tmp/input_apk/AD_Mod_*.apk
+              if ls /tmp/input_apk/*.apk >/dev/null 2>&1; then
+                echo "Found Base APK in release: $TAG"
+                break
+              fi
+            done
 
             if ls /tmp/input_apk/*.part* >/dev/null 2>&1; then
               cat $(ls /tmp/input_apk/*.part* | sort -V) > /tmp/base_clean.apk
@@ -80,7 +86,7 @@ jobs:
             else
               FIRST_APK=$(find /tmp/input_apk -maxdepth 1 -name "*.apk" | head -n 1 || true)
               if [ -z "$FIRST_APK" ]; then
-                echo "ERROR: Release mein part01..part08 ya Base APK nahi mili!"
+                echo "ERROR: Base APK ya part01..part08 kisi bhi Release mein nahi mili!"
                 exit 1
               fi
               cp "$FIRST_APK" /tmp/base_clean.apk
@@ -103,18 +109,13 @@ jobs:
             "$BUILD_TOOLS" \
             "/tmp/adai.keystore"
 
-          if [ -n "$REL_TAG" ]; then
-            gh release upload "$REL_TAG" /tmp/final_apks/*.apk --repo "${{ github.repository }}" --clobber
-          else
-            gh release create v1 /tmp/final_apks/*.apk \
-              --repo "${{ github.repository }}" \
-              --title "AD AI V4 Signed APKs" \
-              --notes "Fast Contact Info + Clean Settings (Only Meta Account) + DOB 1971-1999 + Safe Username + Saved Accounts"
-          fi
+          mv /tmp/final_apks/AD_AI_V2_Ultra_Cloned_Signed.apk "/tmp/final_apks/AD_AI_V4_Ultra_Auto_Build${GITHUB_RUN_NUMBER}_Signed.apk"
+          mv /tmp/final_apks/AD_AI_V1_Clean_Cloned_Signed.apk "/tmp/final_apks/AD_AI_V4_Clean_Build${GITHUB_RUN_NUMBER}_Signed.apk"
 
-      - name: "[4/4] Upload Signed APKs Artifact"
-        uses: actions/upload-artifact@v4
-        with:
-          name: AD-AI-V4-Signed-APKs
-          path: /tmp/final_apks/*.apk
-          if-no-files-found: ignore
+          gh release delete v4-latest --repo "${{ github.repository }}" --yes 2>/dev/null || true
+          git push origin :refs/tags/v4-latest 2>/dev/null || true
+
+          gh release create v4-latest /tmp/final_apks/*.apk \
+            --repo "${{ github.repository }}" \
+            --title "AD AI V4 Latest (Build #${GITHUB_RUN_NUMBER})" \
+            --notes "Fresh V4 Signed APKs — Fast Contact Info, Clean Settings (Only Meta Account), DOB 1971-1999, Safe Username & Saved Accounts."
