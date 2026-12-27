@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AD AI — Futuristic Admin Command Center</title>
+  <style>
+    :root {
+      --bg: #000000;
+      --panel: #090c14;
+      --card: #101624;
+      --border: #202d45;
+      --cyan: #00e5ff;
+      --purple: #8c52ff;
+      --green: #00e676;
+      --red: #ff5252;
+      --text: #eef4ff;
+      --muted: #8fa0be;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: var(--bg); color: var(--text); min-height: 100vh; padding: 18px; }
+    #lockScreen {
+      position: fixed; inset: 0; background: radial-gradient(circle at top, #0f1730 0%, #000 70%);
+      display: flex; align-items: center; justify-content: center; z-index: 9999;
+    }
+    .lock-card {
+      width: 340px; background: var(--panel); border: 1px solid var(--cyan);
+      border-radius: 20px; padding: 28px; text-align: center;
+      box-shadow: 0 0 40px rgba(0,229,255,0.18);
+    }
+    .logo-badge {
+      width: 62px; height: 62px; margin: 0 auto 14px; border-radius: 16px;
+      background: linear-gradient(135deg, #0b142c, #1a1040);
+      border: 2px solid var(--cyan); display: grid; place-items: center;
+      font-weight: 900; font-size: 20px; color: #fff;
+      box-shadow: 0 0 22px rgba(140,82,255,0.45);
+    }
+    .logo-badge span { color: var(--cyan); font-size: 11px; display: block; margin-top: -6px; }
+    input, textarea, select {
+      width: 100%; background: var(--card); color: var(--text);
+      border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+      font-size: 13px; outline: none; margin-top: 6px;
+    }
+    input:focus, select:focus { border-color: var(--cyan); }
+    button {
+      cursor: pointer; border: none; border-radius: 10px; padding: 10px 16px;
+      font-weight: 700; font-size: 12.5px; color: #fff; transition: 0.15s;
+    }
+    .btn-cyan { background: linear-gradient(90deg, #00b8d4, #651fff); }
+    .btn-green { background: #00a854; }
+    .btn-red { background: #c62828; }
+    .btn-dark { background: #192235; border: 1px solid var(--border); }
+    .wrap { max-width: 1180px; margin: 0 auto; display: none; }
+    .topbar {
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
+      padding: 14px 20px; background: var(--panel); border: 1px solid var(--border);
+      border-radius: 16px; margin-bottom: 18px;
+    }
+    .grid { display: grid; grid-template-columns: 380px 1fr; gap: 18px; }
+    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+    .panel {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 16px; padding: 18px;
+    }
+    h2 { font-size: 16px; color: var(--cyan); margin-bottom: 6px; }
+    .sub { font-size: 12px; color: var(--muted); margin-bottom: 12px; }
+    label { display: block; font-size: 12px; color: #c7d5f0; margin-top: 12px; font-weight: 600; }
+    .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }
+    .stat-box {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      padding: 12px; text-align: center;
+    }
+    .stat-num { font-size: 22px; font-weight: 800; color: var(--cyan); }
+    .stat-lbl { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 12.5px; }
+    th, td { border-bottom: 1px solid var(--border); padding: 9px 10px; text-align: left; }
+    th { color: var(--cyan); background: var(--card); }
+    .badge {
+      padding: 2px 8px; border-radius: 99px; font-size: 11px; font-weight: 700;
+      background: rgba(0,229,255,0.12); border: 1px solid rgba(0,229,255,0.35); color: var(--cyan);
+    }
+    .row-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+  </style>
+</head>
+<body>
+
+<div id="lockScreen">
+  <div class="lock-card">
+    <div class="logo-badge">AD<span>AI</span></div>
+    <h2 style="margin-bottom:4px;">AD AI Command Center</h2>
+    <p class="sub">Encrypted Mail Studio &amp; Live Account Vault</p>
+    <input id="adminPassIn" type="password" placeholder="Enter Admin Password" onkeydown="if(event.key==='Enter')unlock()" />
+    <button class="btn-cyan" style="width:100%;margin-top:12px;" onclick="unlock()">Unlock Admin Panel</button>
+    <div id="lockErr" style="color:var(--red);font-size:12px;margin-top:8px;"></div>
+  </div>
+</div>
+
+<div class="wrap" id="appWrap">
+  <div class="topbar">
+    <div style="display:flex;align-items:center;gap:12px;">
+      <div class="logo-badge" style="width:44px;height:44px;margin:0;font-size:15px;">AD<span>AI</span></div>
+      <div>
+        <div style="font-weight:800;font-size:16px;">AD AI — Futuristic Admin Panel</div>
+        <div style="font-size:12px;color:var(--muted);">Live Firebase Sync • V1 • V2 • Gemini-Suggested Ultra Edition</div>
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;">
+      <span class="badge" id="liveDot">● Live Sync Ready</span>
+      <button class="btn-dark" onclick="fetchAll()">Refresh Live Data</button>
+    </div>
+  </div>
+
+  <div class="grid">
+    <!-- LEFT: LIVE REMOTE SETTINGS -->
+    <div class="panel">
+      <h2>⚙ Live Remote Control</h2>
+      <p class="sub">یہاں سے کی گئی تبدیلیاں سیدھا آپ کی تینوں AD AI ایپس (V1, V2, Gemini Ultra) میں خودکار سنک ہو جائیں گی۔</p>
+
+      <label>Password Mode</label>
+      <select id="passMode">
+        <option value="false">Custom Fixed Password</option>
+        <option value="true">Random Strong Password (Per Account)</option>
+      </select>
+
+      <label>Custom Account Password</label>
+      <input id="customPass" type="text" value="asad1122" />
+
+      <label>Auto Automation Status</label>
+      <select id="autoEnabled">
+        <option value="true">⚡ Auto ON</option>
+        <option value="false">Auto OFF</option>
+      </select>
+
+      <label>Firebase RTDB URL</label>
+      <input id="fbUrl" type="text" value="https://asad-admin-8dc04-default-rtdb.firebaseio.com" />
+
+      <div class="row-btns">
+        <button class="btn-cyan" style="flex:1;" onclick="saveRemoteConfig()">Push Live Config</button>
+      </div>
+      <div id="cfgStatus" style="font-size:12px;color:var(--green);margin-top:10px;"></div>
+
+      <hr style="border:none;border-top:1px solid var(--border);margin:18px 0;" />
+      <h2>🔐 Mail Studio Status</h2>
+      <p class="sub">آپ کی Ruby-Mail / Mail Studio API والٹ اور پروجیکٹ کی فائلیں انکرپٹڈ رکھی گئی ہیں جبکہ AD AI ایپ کوڈ ان-انکرپٹڈ ہے۔</p>
+      <div style="font-size:12px;line-height:1.7;color:#c7d5f0;">
+        • Ruby Mail API: <span style="color:var(--cyan);">19 Domains Ready</span><br />
+        • Baba Mail API: <span style="color:var(--cyan);">@downloaderbaba.com</span><br />
+        • Emerald Mail API: <span style="color:var(--cyan);">16 Domains Ready</span>
+      </div>
+    </div>
+
+    <!-- RIGHT: LIVE SAVED ACCOUNTS VAULT -->
+    <div class="panel">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <div>
+          <h2>🗄 Live Saved Accounts Vault</h2>
+          <p class="sub" style="margin-bottom:0;">ہر مکمل شدہ اکاؤنٹ کی فائنل ای میل، پاس ورڈ اور DOB خود یہاں محفوظ ہوتی ہے۔</p>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn-green" onclick="copyAllAccounts()">Copy All</button>
+          <button class="btn-dark" onclick="exportTxt()">Export .TXT</button>
+        </div>
+      </div>
+
+      <div class="stats" style="margin-top:14px;">
+        <div class="stat-box"><div class="stat-num" id="stTotal">0</div><div class="stat-lbl">Total Saved</div></div>
+        <div class="stat-box"><div class="stat-num" id="stGemini">0</div><div class="stat-lbl">Gemini Ultra</div></div>
+        <div class="stat-box"><div class="stat-num" id="stPassMode">CUSTOM</div><div class="stat-lbl">Pass Mode</div></div>
+      </div>
+
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr><th>#</th><th>Email</th><th>Password</th><th>DOB</th><th>App</th></tr>
+          </thead>
+          <tbody id="accBody">
+            <tr><td colspan="5" style="text-align:center;color:var(--muted);padding:20px;">Waiting for live synced accounts...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const ADMIN_PASS_HASH = "QUBAMTIzNA=="; // Base64("A@1234")
+  let cachedAccounts = [];
+
+  function unlock() {
+    const val = document.getElementById("adminPassIn").value;
+    if (btoa(val) === ADMIN_PASS_HASH || val === "A@1234") {
+      document.getElementById("lockScreen").style.display = "none";
+      document.getElementById("appWrap").style.display = "block";
+      fetchAll();
+      setInterval(fetchAll, 15000);
+    } else {
+      document.getElementById("lockErr").textContent = "Wrong Admin Password!";
+    }
+  }
+
+  function baseUrl() {
+    return document.getElementById("fbUrl").value.trim().replace(/\/+$/, "");
+  }
+
+  async function saveRemoteConfig() {
+    const cfg = {
+      custom_pass: document.getElementById("customPass").value.trim() || "asad1122",
+      rand_pass_mode: document.getElementById("passMode").value === "true",
+      auto_enabled: document.getElementById("autoEnabled").value === "true",
+      updated_at: Date.now()
+    };
+    document.getElementById("stPassMode").textContent = cfg.rand_pass_mode ? "RANDOM" : "CUSTOM";
+    try {
+      const r = await fetch(baseUrl() + "/adai_v5/config.json", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(cfg)
+      });
+      document.getElementById("cfgStatus").textContent = r.ok ? "✓ Live config pushed to all apps!" : "Push failed: " + r.status;
+    } catch (e) {
+      document.getElementById("cfgStatus").textContent = "Network note: " + e.message;
+    }
+  }
+
+  async function fetchAll() {
+    try {
+      const rc = await fetch(baseUrl() + "/adai_v5/config.json");
+      if (rc.ok) {
+        const cfg = await rc.json();
+        if (cfg) {
+          if (cfg.custom_pass) document.getElementById("customPass").value = cfg.custom_pass;
+          document.getElementById("passMode").value = cfg.rand_pass_mode ? "true" : "false";
+          document.getElementById("autoEnabled").value = (cfg.auto_enabled === false) ? "false" : "true";
+          document.getElementById("stPassMode").textContent = cfg.rand_pass_mode ? "RANDOM" : "CUSTOM";
+        }
+      }
+      const ra = await fetch(baseUrl() + "/adai_v5/accounts.json");
+      if (ra.ok) {
+        const data = await ra.json();
+        cachedAccounts = data ? Object.values(data).sort((a,b) => (b.ts||0)-(a.ts||0)) : [];
+        renderAccounts();
+      }
+      document.getElementById("liveDot").textContent = "● Live Synced";
+    } catch (e) {
+      document.getElementById("liveDot").textContent = "● Offline / Check URL";
+    }
+  }
+
+  function renderAccounts() {
+    const tb = document.getElementById("accBody");
+    document.getElementById("stTotal").textContent = cachedAccounts.length;
+    document.getElementById("stGemini").textContent = cachedAccounts.filter(a => (a.variant||"").includes("GEMINI")).length;
+    if (!cachedAccounts.length) {
+      tb.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:20px;">No accounts synced yet.</td></tr>';
+      return;
+    }
+    tb.innerHTML = cachedAccounts.map((a, i) => `<tr>
+      <td>#${i+1}</td>
+      <td>${a.email || "-"}</td>
+      <td>${a.password || "-"}</td>
+      <td>${a.dob || "-"}</td>
+      <td><span class="badge">${a.variant || "AD AI"}</span></td>
+    </tr>`).join("");
+  }
+
+  function copyAllAccounts() {
+    const txt = cachedAccounts.map(a => `${a.email} | ${a.password} | ${a.dob} | ${a.variant}`).join("\n");
+    navigator.clipboard.writeText(txt || "No accounts");
+    alert("Copied " + cachedAccounts.length + " accounts!");
+  }
+
+  function exportTxt() {
+    const txt = cachedAccounts.map(a => `${a.email} | ${a.password} | ${a.dob} | ${a.variant}`).join("\n");
+    const blob = new Blob([txt], { type: "text/plain" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "AD_AI_Saved_Accounts.txt";
+    a.click();
+  }
+</script>
+</body>
+</html>

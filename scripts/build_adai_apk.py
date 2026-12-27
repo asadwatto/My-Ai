@@ -609,15 +609,9 @@ def build_single_variant(orig_apk, mod_dex, out_apk, app_name, new_pkg, clone_pk
     sig_re = re.compile(r"^META-INF/.*\.(SF|RSA|DSA|EC|MF)$", re.IGNORECASE)
 
     with zipfile.ZipFile(orig_apk, "r") as zin:
-        old_mod_dexes = set()
-        for n in zin.namelist():
-            if re.match(r"^classes(\d*)\.dex$", n):
-                if b"Lcom/ad/mod/AdInitProvider;" in zin.read(n):
-                    old_mod_dexes.add(n)
         dex_nums = [
             1 if m.group(1) == "" else int(m.group(1))
             for n in zin.namelist()
-            if n not in old_mod_dexes
             for m in [re.match(r"^classes(\d*)\.dex$", n)]
             if m
         ]
@@ -631,7 +625,6 @@ def build_single_variant(orig_apk, mod_dex, out_apk, app_name, new_pkg, clone_pk
                     or fn == "META-INF/MANIFEST.MF"
                     or fn == "check_contents"
                     or fn.endswith("/check_contents")
-                    or fn in old_mod_dexes
                 ):
                     continue
 
@@ -716,6 +709,17 @@ def main():
         ks_path=ks_path,
     )
 
+    dex_gemini = os.environ.get("ADAI_GEMINI_DEX", dex_v2)
+    log_step(6, 6, 35, "Building AD AI Gemini Suggested Edition (com.adaiapps.gemini)")
+    build_single_variant(
+        orig_apk, dex_gemini,
+        os.path.join(out_dir, "AD_AI_Gemini_Suggested_Cloned_Signed.apk"),
+        app_name="AD AI Gemini",
+        new_pkg="com.adaiapps.gemini",
+        clone_pkg=True,
+        bt_dir=bt_dir,
+        ks_path=ks_path,
+    )
 
 
 if __name__ == "__main__":
