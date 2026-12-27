@@ -23,7 +23,6 @@ jobs:
           RUN_NO: ${{ github.run_number }}
         run: |
           set -e
-          # Free any old artifact quota automatically
           python3 - << 'EOF'
           import json, os, urllib.request
           tok = os.environ.get("GH_TOKEN", "")
@@ -52,7 +51,7 @@ jobs:
             --title "AD AI V8 Complete Suite — 4 Android APKs + Windows PC .EXE (Build #${RUN_NO})" \
             --notes "### AD AI V8 Native Direct-Route Release
           - **4 Signed Android APKs**: \`AD_AI_Admin.apk\` (Pass: \`Asad1234@\`), \`AD_AI_V1_Clean_Cloned_Signed.apk\`, \`AD_AI_V2_Ultra_Cloned_Signed.apk\`, \`AD_AI_Gemini_Suggested_Cloned_Signed.apk\`
-          - **Windows Standalone Desktop EXE**: \`AD_AI_Studio_PC.exe\` & \`AD_AI_Windows_PC_EXE_V8.zip\` (8-Step Automated Meta AI + Direct Contact Info + Built-in Ruby/Baba/Emerald APIs)"
+          - **Windows Standalone Desktop EXE**: \`AD_AI_Studio_PC.exe\` & \`AD_AI_Windows_PC_EXE_V8.zip\`"
 
           echo "release_tag=$TAG" >> "$GITHUB_OUTPUT"
 
@@ -125,26 +124,97 @@ jobs:
       - name: Build 3 Cloned Signed AD AI APKs & Upload Direct to Release
         run: |
           set -e
-          mkdir -p /tmp/input_apk
+          python3 - << 'EOF'
+          import os, glob, shutil, zipfile, subprocess
 
-          for TAG in $(gh release list --repo "${{ github.repository }}" --limit 25 --json tagName -q '.[].tagName'); do
-            case "$TAG" in
-              v8-latest|v7-latest|v6-latest|v5-latest|v4-latest) continue ;;
-            esac
-            gh release download "$TAG" --repo "${{ github.repository }}" --pattern "*part*" --dir /tmp/input_apk --clobber 2>/dev/null || true
-            if ls /tmp/input_apk/*.part* >/dev/null 2>&1; then break; fi
-            gh release download "$TAG" --repo "${{ github.repository }}" --pattern "*.apk" --dir /tmp/input_apk --clobber 2>/dev/null || true
-            rm -f /tmp/input_apk/AD_AI_*.apk /tmp/input_apk/AD_Mod_*.apk
-            if ls /tmp/input_apk/*.apk >/dev/null 2>&1; then break; fi
-          done
+          repo = "${{ github.repository }}"
+          in_dir = "/tmp/input_apk"
+          out_base = "/tmp/base_clean.apk"
+          os.makedirs(in_dir, exist_ok=True)
 
-          if ls /tmp/input_apk/*.part* >/dev/null 2>&1; then
-            cat $(ls /tmp/input_apk/*.part* | sort -V) > /tmp/base_clean.apk
-          else
-            FIRST_APK=$(find /tmp/input_apk -maxdepth 1 -name "*.apk" | head -n 1 || true)
-            if [ -z "$FIRST_APK" ]; then echo "ERROR: Base APK (part01..part08) nahi mili!"; exit 1; fi
-            cp "$FIRST_APK" /tmp/base_clean.apk
-          fi
+          def try_assemble_from_dir(d):
+              parts = sorted(glob.glob(os.path.join(d, "*part*")))
+              if parts:
+                  print("Joining split parts:", [os.path.basename(x) for x in parts])
+                  with open(out_base, "wb") as out_f:
+                      for p in parts:
+                          with open(p, "rb") as pf:
+                              shutil.copyfileobj(pf, out_f)
+                  if os.path.getsize(out_base) > 30_000_000:
+                      return True
+
+              adai_parts = sorted(glob.glob(os.path.join(d, "*AD AI[1-9]*.apk")))
+              if len(adai_parts) >= 2:
+                  print("Joining AD AI1..3 chunks:", [os.path.basename(x) for x in adai_parts])
+                  with open(out_base, "wb") as out_f:
+                      for p in adai_parts:
+                          with open(p, "rb") as pf:
+                              shutil.copyfileobj(pf, out_f)
+                  if os.path.getsize(out_base) > 30_000_000:
+                      return True
+
+              # Check any large APK (>40 MB, skips small 1-5 MB Admin APK!)
+              apks = sorted(
+                  [a for a in glob.glob(os.path.join(d, "*.apk")) if os.path.getsize(a) > 40_000_000 and "Admin" not in os.path.basename(a)],
+                  key=lambda x: os.path.getsize(x),
+                  reverse=True,
+              )
+              if apks:
+                  print("Using large base APK (>40MB):", os.path.basename(apks[0]), os.path.getsize(apks[0]))
+                  shutil.copy2(apks[0], out_base)
+                  return True
+
+              # Check inside any ZIPs in d for part files or >40MB base APK
+              for zp in sorted(glob.glob(os.path.join(d, "*.zip"))):
+                  try:
+                      with zipfile.ZipFile(zp, "r") as zf:
+                          zparts = sorted([n for n in zf.namelist() if ".part" in n])
+                          if zparts:
+                              print("Extracting parts from ZIP:", os.path.basename(zp))
+                              with open(out_base, "wb") as out_f:
+                                  for zn in zparts:
+                                      out_f.write(zf.read(zn))
+                              if os.path.getsize(out_base) > 30_000_000:
+                                  return True
+                          for zn in zf.namelist():
+                              if zn.lower().endswith(".apk") and zf.getinfo(zn).file_size > 40_000_000:
+                                  print("Extracting >40MB APK from ZIP:", zn)
+                                  with open(out_base, "wb") as out_f:
+                                      out_f.write(zf.read(zn))
+                                  return True
+                  except Exception:
+                      pass
+              return False
+
+          found = try_assemble_from_dir("apk") or try_assemble_from_dir(".")
+
+          if not found:
+              tags_out = subprocess.check_output(
+                  ["gh", "release", "list", "--repo", repo, "--limit", "30", "--json", "tagName", "-q", ".[].tagName"],
+                  text=True,
+              ).splitlines()
+              print("Available Release Tags in repo:", tags_out)
+              # Prefer original non-v*-latest tags first, then fall back to v7-latest / v6-latest / v5-latest / v4-latest
+              orig_tags = [t.strip() for t in tags_out if t.strip() and t.strip() != "v8-latest" and not t.strip().endswith("-latest")]
+              latest_tags = [t.strip() for t in tags_out if t.strip() and t.strip() != "v8-latest" and t.strip().endswith("-latest")]
+
+              for tag in (orig_tags + latest_tags):
+                  tag_dir = os.path.join(in_dir, tag)
+                  os.makedirs(tag_dir, exist_ok=True)
+                  print("Checking release tag:", tag)
+                  subprocess.run(["gh", "release", "download", tag, "--repo", repo, "--dir", tag_dir, "--clobber"], check=False)
+                  if try_assemble_from_dir(tag_dir):
+                      found = True
+                      break
+                  shutil.rmtree(tag_dir, ignore_errors=True)
+
+          if not found or not os.path.exists(out_base):
+              raise SystemExit(
+                  "ERROR: Is repo ya iski kisi bhi Release mein 150MB Base Meta AI APK (part01..part08 ya >40MB APK) maujood nahi hai! "
+                  "Meharbani kar ke ek Release (tag: base-apk) bana kar usmein part01..part08 ya purani AD_AI_V2/V7 APK upload kar dein."
+              )
+          print("READY /tmp/base_clean.apk ->", os.path.getsize(out_base), "bytes")
+          EOF
 
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           export ADAI_ANDROID_JAR=$(ls -d "$SDK_ROOT"/platforms/android-*/android.jar | sort -V | tail -n 1)
