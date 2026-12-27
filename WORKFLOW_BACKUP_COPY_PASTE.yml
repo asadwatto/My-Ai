@@ -1,4 +1,4 @@
-name: Build AD AI 43s Admin & Loop Edition
+name: Build AD AI V4 (Fast Contact Info + Clean Settings)
 
 on:
   push:
@@ -29,7 +29,7 @@ jobs:
             || python3 -m pip install --quiet Pillow 2>/dev/null \
             || (sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil)
 
-      - name: "[2/4] Compile AD AI Admin & 43s Flow classes.dex"
+      - name: "[2/4] Compile V4 Fast Engine classes.dex"
         run: |
           set -e
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
@@ -54,7 +54,7 @@ jobs:
             src_v2_ultra/com/ad/mod/AdUltraEngine.java
           "$D8" --lib "$ANDROID_JAR" --min-api 21 --output out/V2_Ultra_Auto build_v2/com/ad/mod/*.class
 
-      - name: "[3/4] Assemble Base APK from Releases & Build Signed APKs"
+      - name: "[3/4] Join Release part01..part08 & Build Signed APKs"
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -74,21 +74,18 @@ jobs:
             rm -f /tmp/input_apk/AD_AI_V*.apk /tmp/input_apk/AD_Mod_*.apk
 
             if ls /tmp/input_apk/*.part* >/dev/null 2>&1; then
-              echo "Joining Release base_orig.apk.part01..08..."
               cat $(ls /tmp/input_apk/*.part* | sort -V) > /tmp/base_clean.apk
             elif ls /tmp/input_apk/*"AD AI1"* >/dev/null 2>&1; then
               cat /tmp/input_apk/*"AD AI1"* /tmp/input_apk/*"AD AI2"* /tmp/input_apk/*"AD AI3"* > /tmp/base_clean.apk
             else
               FIRST_APK=$(find /tmp/input_apk -maxdepth 1 -name "*.apk" | head -n 1 || true)
               if [ -z "$FIRST_APK" ]; then
-                echo "Release mein part01..08 ya Base APK upload karein taake Signed APK ban sake."
-                exit 0
+                echo "ERROR: Release mein part01..part08 ya Base APK nahi mili!"
+                exit 1
               fi
               cp "$FIRST_APK" /tmp/base_clean.apk
             fi
           fi
-
-          ls -lh /tmp/base_clean.apk
 
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           export ADAI_ANDROID_JAR=$(ls -d "$SDK_ROOT"/platforms/android-*/android.jar | sort -V | tail -n 1)
@@ -111,13 +108,13 @@ jobs:
           else
             gh release create v1 /tmp/final_apks/*.apk \
               --repo "${{ github.repository }}" \
-              --title "AD AI Admin & 43s Signed APKs" \
-              --notes "Ready Cloned Signed APKs with In-App Admin Page, Fixed AD AI Launcher Icon, Direct Add Email Jump & Persistent Selective Clear Data."
+              --title "AD AI V4 Signed APKs" \
+              --notes "Fast Contact Info + Clean Settings (Only Meta Account) + DOB 1971-1999 + Safe Username + Saved Accounts"
           fi
 
       - name: "[4/4] Upload Signed APKs Artifact"
         uses: actions/upload-artifact@v4
         with:
-          name: AD-AI-Admin-Signed-APKs
+          name: AD-AI-V4-Signed-APKs
           path: /tmp/final_apks/*.apk
           if-no-files-found: ignore

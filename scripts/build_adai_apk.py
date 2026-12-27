@@ -226,10 +226,10 @@ def patch_binary_manifest(axml_bytes, new_app_name, new_pkg, clone_pkg):
                     orig_pkg = s_val
                 elif el_name == "permission" and attr_rid == ATTR_NAME and s_val:
                     declared_perms.add(s_val)
-                elif el_name == "provider" and attr_rid == ATTR_NAME and s_val == "com.ad.mod.AdInitProvider":
-                    has_ad_provider = True
                 elif el_name in ("application", "activity", "activity-alias") and attr_rid in (ATTR_ICON, ATTR_ROUND_ICON) and a_dtype == TYPE_REFERENCE:
                     app_icon_ids.add(a_data)
+                elif el_name == "provider" and attr_rid == ATTR_NAME and s_val == "com.ad.mod.AdInitProvider":
+                    has_ad_provider = True
                 elif el_name == "category" and attr_rid == ATTR_NAME and s_val == "android.intent.category.LAUNCHER":
                     if cur_act_chunk_idx is not None:
                         launcher_chunk_indices.add(cur_act_chunk_idx)
@@ -444,109 +444,55 @@ def render_adai_icon_bytes(size_px, fmt="PNG", foreground_only=False, bg_only=Fa
 
 
 def compile_vector_drawable_axml(aapt2_bin, work_dir, is_bg=False):
-    # Pure-Python AXML builder for VectorDrawable (guarantees non-stripped attributes across all Android versions)
-    res_ids = [
-        0x01010155,  # 0: height
-        0x01010159,  # 1: width
-        0x01010402,  # 2: viewportWidth
-        0x01010403,  # 3: viewportHeight
-        0x01010404,  # 4: fillColor
-        0x01010405,  # 5: pathData
-        0x01010406,  # 6: strokeColor
-        0x01010407,  # 7: strokeWidth
-    ]
-    strings = [
-        "height", "width", "viewportWidth", "viewportHeight",
-        "fillColor", "pathData", "strokeColor", "strokeWidth",
-        "android", "http://schemas.android.com/apk/res/android",
-        "vector", "path",
-    ]
-    ns_prefix_idx = 8
-    ns_uri_idx = 9
-    vec_tag_idx = 10
-    path_tag_idx = 11
-
-    def add_str(s):
-        if s in strings:
-            return strings.index(s)
-        strings.append(s)
-        return len(strings) - 1
-
-    def f2u32(val):
-        return struct.unpack("<I", struct.pack("<f", float(val)))[0]
-
-    dim_108dp = (108 << 8) | 1
-    vp_108 = f2u32(108.0)
+    xml_name = "adai_bg.xml" if is_bg else "adai_fg.xml"
+    res_root = os.path.join(work_dir, "vec_res_" + xml_name)
+    res_in = os.path.join(res_root, "drawable")
+    os.makedirs(res_in, exist_ok=True)
+    xml_path = os.path.join(res_in, xml_name)
 
     if is_bg:
-        path_specs = [
-            [(4, -1, 0x1C, 0xFF0A1226), (5, add_str("M0,0h108v108h-108z"), 0x03, None)],
+        lines = [
+            '<?xml version="1.0" encoding="utf-8"?>',
+            '<vector xmlns:android="http://schemas.android.com/apk/res/android"',
+            '    android:width="108dp" android:height="108dp"',
+            '    android:viewportWidth="108" android:viewportHeight="108">',
+            '    <path android:fillColor="#0A1226" android:pathData="M0,0h108v108h-108z"/>',
+            '</vector>',
         ]
     else:
-        path_specs = [
-            [
-                (4, -1, 0x1C, 0xFF0A1226),
-                (5, add_str("M30,22 L78,22 A8,8 0 0,1 86,30 L86,78 A8,8 0 0,1 78,86 L30,86 A8,8 0 0,1 22,78 L22,30 A8,8 0 0,1 30,22 Z"), 0x03, None),
-                (6, -1, 0x1C, 0xFF00D4FF),
-                (7, -1, 0x04, f2u32(2.8)),
-            ],
-            [
-                (4, -1, 0x1C, 0xFFFFFFFF),
-                (5, add_str("M40,32 L45,32 L52,56 L47.2,56 L45.6,50.5 L39.4,50.5 L37.8,56 L33,56 Z M40.5,46.5 L44.5,46.5 L42.5,38.8 Z"), 0x03, None),
-            ],
-            [
-                (4, -1, 0x1C, 0xFFFFFFFF),
-                (5, add_str("M55,32 L64.5,32 A9.5,12 0 0,1 64.5,56 L55,56 Z M59.5,36.2 L59.5,51.8 L64,51.8 A5.2,7.8 0 0,0 64,36.2 Z"), 0x03, None),
-            ],
-            [
-                (4, -1, 0x1C, 0xFF00E1FF),
-                (5, add_str("M45,62 L48.4,62 L53,76 L49.8,76 L48.8,72.8 L44.6,72.8 L43.6,76 L40.4,76 Z M45.3,70 L48.1,70 L46.7,65.4 Z"), 0x03, None),
-            ],
-            [
-                (4, -1, 0x1C, 0xFF00E1FF),
-                (5, add_str("M56,62 L66,62 L66,64.8 L62.6,64.8 L62.6,73.2 L66,73.2 L66,76 L56,76 L56,73.2 L59.4,73.2 L59.4,64.8 L56,64.8 Z"), 0x03, None),
-            ],
+        lines = [
+            '<?xml version="1.0" encoding="utf-8"?>',
+            '<vector xmlns:android="http://schemas.android.com/apk/res/android"',
+            '    android:width="108dp" android:height="108dp"',
+            '    android:viewportWidth="108" android:viewportHeight="108">',
+            '    <path android:fillColor="#0A1226" android:strokeColor="#00D4FF" android:strokeWidth="2.8"',
+            '          android:pathData="M32,24 L76,24 A8,8 0 0,1 84,32 L84,76 A8,8 0 0,1 76,84 L32,84 A8,8 0 0,1 24,76 L24,32 A8,8 0 0,1 32,24 Z"/>',
+            '    <path android:fillColor="#FFFFFF"',
+            '          android:pathData="M40,33 L44,33 L51,57 L46.5,57 L45,51.5 L39,51.5 L37.5,57 L33,57 Z M40.2,47.5 L43.8,47.5 L42,40 Z"/>',
+            '    <path android:fillColor="#FFFFFF"',
+            '          android:pathData="M55,33 L64,33 A9,12 0 0,1 64,57 L55,57 Z M59.5,37 L59.5,53 L63.5,53 A5,8 0 0,0 63.5,37 Z"/>',
+            '    <path android:fillColor="#00E1FF"',
+            '          android:pathData="M45,62 L48,62 L52.5,76 L49.5,76 L48.5,72.8 L44.5,72.8 L43.5,76 L40.5,76 Z M45.2,70.2 L47.8,70.2 L46.5,65.6 Z"/>',
+            '    <path android:fillColor="#00E1FF"',
+            '          android:pathData="M55.5,62 L65.5,62 L65.5,64.8 L62,64.8 L62,73.2 L65.5,73.2 L65.5,76 L55.5,76 L55.5,73.2 L59,73.2 L59,64.8 L55.5,64.8 Z"/>',
+            '</vector>',
         ]
+    with open(xml_path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
 
-    def make_start_el(tag_idx, attr_list, line_no):
-        attr_bytes = b""
-        for a_idx, raw_str, dtype, data_val in attr_list:
-            actual_data = raw_str if dtype == 0x03 else data_val
-            attr_bytes += struct.pack("<iiiHBBI", ns_uri_idx, a_idx, raw_str, 8, 0, dtype, actual_data)
-        c_size = 36 + len(attr_list) * 20
-        hdr = struct.pack(
-            "<HHIIiiiHHHHHH",
-            RES_XML_START_ELEMENT_TYPE, 16, c_size, line_no, -1,
-            -1, tag_idx, 20, 20, len(attr_list), 0, 0, 0
-        )
-        return hdr + attr_bytes
-
-    def make_end_el(tag_idx, line_no):
-        return struct.pack("<HHIIiii", RES_XML_END_ELEMENT_TYPE, 16, 24, line_no, -1, -1, tag_idx)
-
-    xml_chunks = []
-    xml_chunks.append(struct.pack("<HHIIiii", RES_XML_START_NAMESPACE_TYPE, 16, 24, 1, -1, ns_prefix_idx, ns_uri_idx))
-    vec_attrs = [
-        (0, -1, 0x05, dim_108dp),
-        (1, -1, 0x05, dim_108dp),
-        (2, -1, 0x04, vp_108),
-        (3, -1, 0x04, vp_108),
-    ]
-    xml_chunks.append(make_start_el(vec_tag_idx, vec_attrs, 2))
-    ln = 3
-    for p_attrs in path_specs:
-        xml_chunks.append(make_start_el(path_tag_idx, p_attrs, ln))
-        xml_chunks.append(make_end_el(path_tag_idx, ln))
-        ln += 1
-    xml_chunks.append(make_end_el(vec_tag_idx, ln))
-    xml_chunks.append(struct.pack("<HHIIiii", RES_XML_END_NAMESPACE_TYPE, 16, 24, ln + 1, -1, ns_prefix_idx, ns_uri_idx))
-
-    sp_chunk = build_utf16_string_pool(strings)
-    rm_chunk = struct.pack("<HHI", RES_XML_RESOURCE_MAP_TYPE, 8, 8 + len(res_ids) * 4) + b"".join(
-        struct.pack("<I", r) for r in res_ids
-    )
-    body = sp_chunk + rm_chunk + b"".join(xml_chunks)
-    return struct.pack("<HHI", RES_XML_TYPE, 8, 8 + len(body)) + body
+    flat_zip = os.path.join(work_dir, xml_name + ".zip")
+    run_cmd([aapt2_bin, "compile", "--dir", res_root, "-o", flat_zip])
+    dummy_manifest = os.path.join(work_dir, "DummyManifest.xml")
+    with open(dummy_manifest, "w", encoding="utf-8") as f:
+        f.write('<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.adai.icon"/>')
+    linked_apk = os.path.join(work_dir, xml_name + "_linked.apk")
+    android_jar = os.environ.get("ADAI_ANDROID_JAR", "")
+    run_cmd([aapt2_bin, "link", "-I", android_jar, "--manifest", dummy_manifest, flat_zip, "-o", linked_apk])
+    with zipfile.ZipFile(linked_apk, "r") as zf:
+        for n in zf.namelist():
+            if n.endswith(xml_name):
+                return zf.read(n)
+    raise RuntimeError("Failed to extract linked binary VectorDrawable XML")
 
 
 def discover_all_icon_replacements(aapt2_bin, orig_apk, app_icon_ids):

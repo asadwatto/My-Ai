@@ -5,7 +5,6 @@ import android.app.AlertDialog;
 import android.app.Application;
 import android.content.ClipData;
 import android.content.ClipboardManager;
-import android.content.ComponentName;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
@@ -13,14 +12,14 @@ import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.text.InputType;
 import android.util.TypedValue;
 import android.view.Gravity;
-import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -36,13 +35,10 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import org.json.JSONObject;
-
 import java.io.File;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
-import java.util.Calendar;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -51,18 +47,12 @@ import java.util.regex.Pattern;
 
 public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
 
-    private static final String PREF_NAME = "adai_admin_v3";
-    private static final String HUD_TAG = "ADAI_HUD_V3";
+    private static final String PREF_NAME = "adai_fast_v4";
+    private static final String HUD_TAG = "ADAI_HUD_V4";
     private static final Pattern EMAIL_REGEX =
             Pattern.compile("[a-zA-Z0-9._%+\\-]+@[a-zA-Z0-9.\\-]+\\.[a-zA-Z]{2,}");
     private static final Pattern OTP_REGEX =
             Pattern.compile("\\b(\\d{6})\\b");
-
-    private static final String[] RANDOM_NAMES = {
-            "Ayan Malik", "Zain Raza", "Bilal Tariq", "Hamza Sheikh",
-            "Saad Farooq", "Usman Javed", "Fahad Mirza", "Danish Awan",
-            "Haris Qureshi", "Salman Gill"
-    };
 
     private static AdUltraEngine instance;
     private final Application app;
@@ -71,46 +61,45 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
 
     private boolean ultraAuto = true;
     private String defaultPass = "asad1122";
-    private int stepDelayMs = 220;
+    private int stepDelayMs = 150;
     private int completedCount = 0;
 
-    private String ageRulesRaw = "5:24-30\n5:31-42\n10:random";
-    private String nameRulesRaw = "5:random";
+    // Ready slot for Mail Studio API key in next update
+    private String mailStudioApiKey = "";
+    private String savedAccountsLog = "";
 
     private String primaryEmail = "";
     private String secondEmail = "";
     private String lastPastedEmail = "";
     private String lastPastedOtp = "";
-    private boolean nameFilledForSession = false;
-    private boolean accountsCenterLaunched = false;
     private boolean secondEmailAdded = false;
 
-    private int activeYear = 1994;
+    // Locked strictly between 1971 and 1999 (never 2000+)
+    private int activeYear = 1992;
     private int activeMonth = 4;
     private int activeDay = 15;
-    private String activeDobLabel = "15 May 1994";
-    private String activeProfileName = "";
+    private String activeDobLabel = "15 May 1992";
 
     private long lastActionTs = 0L;
     private String latestClipText = "";
     private boolean resetInProgress = false;
-    private TextView adminPillRef;
     private TextView autoPillRef;
+    private TextView savedPillRef;
 
     private AdUltraEngine(Application application, boolean defaultAutoMode) {
         this.app = application;
         SharedPreferences sp = app.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
         this.ultraAuto = sp.getBoolean("ultra_auto", defaultAutoMode);
         this.defaultPass = sp.getString("def_pass", "asad1122");
-        this.stepDelayMs = sp.getInt("step_delay_ms", 220);
+        this.stepDelayMs = sp.getInt("step_delay_ms", 150);
         this.completedCount = sp.getInt("completed_count", 0);
-        this.ageRulesRaw = sp.getString("age_rules", "5:24-30\n5:31-42\n10:random");
-        this.nameRulesRaw = sp.getString("name_rules", "5:random");
+        this.mailStudioApiKey = sp.getString("mail_api_key", "");
+        this.savedAccountsLog = sp.getString("saved_accounts", "");
         this.primaryEmail = sp.getString("primary_email", "");
         this.secondEmail = sp.getString("second_email", "");
         this.secondEmailAdded = sp.getBoolean("second_added", false);
 
-        computeProfileForCurrentLoopIndex();
+        rollRandomDob1971To1999();
         registerInstantClipboardWatcher();
     }
 
@@ -146,6 +135,18 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
         }
     }
 
+    private void rollRandomDob1971To1999() {
+        String[] months = {
+                "January", "February", "March", "April", "May", "June",
+                "July", "August", "September", "October", "November", "December"
+        };
+        Random r = new Random();
+        this.activeYear = 1971 + r.nextInt(29); // Strictly 1971..1999
+        this.activeMonth = r.nextInt(12);
+        this.activeDay = 1 + r.nextInt(28);
+        this.activeDobLabel = this.activeDay + " " + months[this.activeMonth] + " " + this.activeYear;
+    }
+
     private void registerInstantClipboardWatcher() {
         try {
             final ClipboardManager cm = (ClipboardManager) app.getSystemService(Context.CLIPBOARD_SERVICE);
@@ -160,7 +161,7 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
                         @Override
                         public void run() {
                             if (currentActivity != null && !currentActivity.isFinishing() && !resetInProgress) {
-                                run43sStateMachine(currentActivity);
+                                runFastStateMachine(currentActivity);
                             }
                         }
                     });
@@ -182,102 +183,24 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
         }
     }
 
-    private void computeProfileForCurrentLoopIndex() {
-        String[] months = {
-                "January", "February", "March", "April", "May", "June",
-                "July", "August", "September", "October", "November", "December"
-        };
-        Random r = new Random();
-        int curYear = Calendar.getInstance().get(Calendar.YEAR);
-        if (curYear < 2025) curYear = 2026;
-
-        String ageSpec = resolveBatchRule(ageRulesRaw, completedCount, "random");
-        int minAge = 24;
-        int maxAge = 52;
-        if (!"random".equalsIgnoreCase(ageSpec) && ageSpec.contains("-")) {
-            try {
-                String[] parts = ageSpec.split("-");
-                minAge = Integer.parseInt(parts[0].trim());
-                maxAge = Integer.parseInt(parts[1].trim());
-                if (minAge < 18) minAge = 18;
-                if (maxAge < minAge) maxAge = minAge;
-            } catch (Throwable ignored) {
-            }
-        } else if (!"random".equalsIgnoreCase(ageSpec)) {
-            try {
-                minAge = Integer.parseInt(ageSpec.trim());
-                maxAge = minAge;
-            } catch (Throwable ignored) {
-            }
-        }
-
-        int chosenAge = minAge + (maxAge > minAge ? r.nextInt(maxAge - minAge + 1) : 0);
-        this.activeYear = curYear - chosenAge;
-        this.activeMonth = r.nextInt(12);
-        this.activeDay = 1 + r.nextInt(28);
-        this.activeDobLabel = this.activeDay + " " + months[this.activeMonth] + " " + this.activeYear;
-
-        String nameSpec = resolveBatchRule(nameRulesRaw, completedCount, "random");
-        if ("random".equalsIgnoreCase(nameSpec) || nameSpec.length() == 0) {
-            this.activeProfileName = RANDOM_NAMES[r.nextInt(RANDOM_NAMES.length)];
-        } else {
-            this.activeProfileName = nameSpec;
-        }
-    }
-
-    private String resolveBatchRule(String rawRules, int index, String fallback) {
-        if (rawRules == null || rawRules.trim().length() == 0) return fallback;
-        String[] lines = rawRules.split("\\r?\\n");
-        List<Integer> counts = new ArrayList<Integer>();
-        List<String> values = new ArrayList<String>();
-        int totalCycle = 0;
-
-        for (int i = 0; i < lines.length; i++) {
-            String line = lines[i].trim();
-            if (line.length() == 0) continue;
-            int colon = line.indexOf(':');
-            if (colon > 0) {
-                try {
-                    int c = Integer.parseInt(line.substring(0, colon).trim());
-                    String val = line.substring(colon + 1).trim();
-                    if (c > 0 && val.length() > 0) {
-                        counts.add(c);
-                        values.add(val);
-                        totalCycle += c;
-                    }
-                } catch (Throwable ignored) {
-                }
-            }
-        }
-        if (totalCycle <= 0) return fallback;
-        int pos = index % totalCycle;
-        int acc = 0;
-        for (int i = 0; i < counts.size(); i++) {
-            acc += counts.get(i);
-            if (pos < acc) return values.get(i);
-        }
-        return fallback;
-    }
-
     private void startFastLoop() {
         handler.postDelayed(new Runnable() {
             @Override
             public void run() {
                 try {
-                    if (currentActivity == null) {
-                        currentActivity = findTopActivityReflect();
-                    }
+                    if (currentActivity == null) currentActivity = findTopActivityReflect();
                     if (currentActivity != null && !currentActivity.isFinishing() && !resetInProgress) {
                         ensureHudPinned(currentActivity);
-                        run43sStateMachine(currentActivity);
+                        runFastStateMachine(currentActivity);
                     }
                 } catch (Throwable ignored) {
                 }
-                handler.postDelayed(this, Math.max(150, stepDelayMs));
+                handler.postDelayed(this, Math.max(120, stepDelayMs));
             }
-        }, 220L);
+        }, 160L);
     }
 
+    // Minimal HUD below Status Bar: [Saved #N] [⚡ Auto ON] [Clear Data]
     private void ensureHudPinned(final Activity activity) {
         try {
             if (activity == null || activity.getWindow() == null) return;
@@ -295,17 +218,12 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
             bar.setOrientation(LinearLayout.HORIZONTAL);
             bar.setGravity(Gravity.CENTER_VERTICAL);
 
-            final TextView adminPill = createPill(
-                    activity,
-                    "\u2699 Admin #" + completedCount,
-                    "#0F4C81",
-                    "#64B5F6"
-            );
-            this.adminPillRef = adminPill;
-            adminPill.setOnClickListener(new View.OnClickListener() {
+            final TextView savedPill = createPill(activity, "#" + completedCount, "#0F4C81", "#64B5F6");
+            this.savedPillRef = savedPill;
+            savedPill.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    openInAppAdminPage(activity);
+                    openSavedAccountsAndConfig(activity);
                 }
             });
 
@@ -320,13 +238,12 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lpAuto.leftMargin = dp(activity, 5);
             autoPill.setLayoutParams(lpAuto);
-
             autoPill.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     ultraAuto = !ultraAuto;
-                    saveAdminPrefs();
-                    refreshHudLabels();
+                    savePrefs();
+                    refreshHud();
                 }
             });
 
@@ -342,7 +259,7 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
                 }
             });
 
-            bar.addView(adminPill);
+            bar.addView(savedPill);
             bar.addView(autoPill);
             bar.addView(clearPill);
 
@@ -357,10 +274,8 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
         }
     }
 
-    private void refreshHudLabels() {
-        if (adminPillRef != null) {
-            adminPillRef.setText("\u2699 Admin #" + completedCount);
-        }
+    private void refreshHud() {
+        if (savedPillRef != null) savedPillRef.setText("#" + completedCount);
         if (autoPillRef != null) {
             autoPillRef.setText(ultraAuto ? "\u26A1 Auto ON" : "Auto OFF");
             applyPillStyle(autoPillRef,
@@ -369,99 +284,77 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
         }
     }
 
-    private void openInAppAdminPage(final Activity activity) {
+    // Compact Saved Accounts + Password + Mail Studio API Key Viewer
+    private void openSavedAccountsAndConfig(final Activity activity) {
         try {
             ScrollView scroll = new ScrollView(activity);
             LinearLayout root = new LinearLayout(activity);
             root.setOrientation(LinearLayout.VERTICAL);
             root.setBackgroundColor(Color.parseColor("#0D1117"));
-            int pad = dp(activity, 16);
+            int pad = dp(activity, 14);
             root.setPadding(pad, pad, pad, pad);
             scroll.addView(root);
 
-            TextView header = new TextView(activity);
-            header.setText("AD AI — Admin Loop Studio (Completed: #" + completedCount + ")");
-            header.setTextColor(Color.parseColor("#58A6FF"));
-            header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-            header.setTypeface(Typeface.DEFAULT_BOLD);
-            root.addView(header);
+            TextView title = new TextView(activity);
+            title.setText("AD AI — Saved Accounts (#" + completedCount + ")");
+            title.setTextColor(Color.parseColor("#58A6FF"));
+            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+            title.setTypeface(Typeface.DEFAULT_BOLD);
+            root.addView(title);
 
-            TextView sub = new TextView(activity);
-            sub.setText("Next Active Profile -> DOB: " + activeDobLabel + " | Name: " + activeProfileName);
-            sub.setTextColor(Color.parseColor("#8B949E"));
-            sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-            sub.setPadding(0, dp(activity, 4), 0, dp(activity, 10));
-            root.addView(sub);
-
-            root.addView(makeAdminLabel(activity, "1. Age Loop Rules (Count:Min-Max or Count:random):"));
-            final EditText ageBox = makeAdminInput(activity, ageRulesRaw, true);
-            root.addView(ageBox);
-
-            root.addView(makeAdminLabel(activity, "2. Name Loop Rules (Count:Name or Count:random):"));
-            final EditText nameBox = makeAdminInput(activity, nameRulesRaw, true);
-            root.addView(nameBox);
-
-            root.addView(makeAdminLabel(activity, "3. Default Auto Password:"));
-            final EditText passBox = makeAdminInput(activity, defaultPass, false);
+            TextView passLbl = makeLabel(activity, "Auto Password:");
+            root.addView(passLbl);
+            final EditText passBox = makeInput(activity, defaultPass, false);
             root.addView(passBox);
 
-            root.addView(makeAdminLabel(activity, "4. Fast Action Speed (ms, 180-260):"));
-            final EditText speedBox = makeAdminInput(activity, String.valueOf(stepDelayMs), false);
-            speedBox.setInputType(InputType.TYPE_CLASS_NUMBER);
-            root.addView(speedBox);
+            TextView apiLbl = makeLabel(activity, "Mail Studio API Key (Next Update Ready):");
+            root.addView(apiLbl);
+            final EditText apiBox = makeInput(activity, mailStudioApiKey, false);
+            root.addView(apiBox);
 
-            TextView importBtn = createPill(activity, "\uD83D\uDCCB Import Web App Config from Clipboard", "#1F6FEB", "#79C0FF");
-            LinearLayout.LayoutParams lpImp = new LinearLayout.LayoutParams(
+            TextView logLbl = makeLabel(activity, "Saved Accounts (email | pass | dob):");
+            root.addView(logLbl);
+            final EditText logBox = makeInput(activity, savedAccountsLog.length() > 0 ? savedAccountsLog : "No accounts saved yet.", true);
+            logBox.setMinLines(4);
+            root.addView(logBox);
+
+            TextView copyBtn = createPill(activity, "Copy All Saved Accounts", "#1F6FEB", "#79C0FF");
+            LinearLayout.LayoutParams lpCopy = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lpImp.topMargin = dp(activity, 12);
-            importBtn.setGravity(Gravity.CENTER);
-            importBtn.setLayoutParams(lpImp);
-            importBtn.setOnClickListener(new View.OnClickListener() {
+            lpCopy.topMargin = dp(activity, 10);
+            copyBtn.setGravity(Gravity.CENTER);
+            copyBtn.setLayoutParams(lpCopy);
+            copyBtn.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     ClipboardManager cm = (ClipboardManager) app.getSystemService(Context.CLIPBOARD_SERVICE);
-                    readClipOnce(cm);
-                    if (applyWebJsonConfig(latestClipText)) {
-                        ageBox.setText(ageRulesRaw);
-                        nameBox.setText(nameRulesRaw);
-                        passBox.setText(defaultPass);
-                        speedBox.setText(String.valueOf(stepDelayMs));
-                        Toast.makeText(app, "Web App Config Imported!", Toast.LENGTH_SHORT).show();
-                    } else {
-                        Toast.makeText(app, "Copy Config JSON from AD AI Web App first", Toast.LENGTH_SHORT).show();
+                    if (cm != null) {
+                        cm.setPrimaryClip(ClipData.newPlainText("adai_accounts", savedAccountsLog));
+                        Toast.makeText(app, "Copied Saved Accounts!", Toast.LENGTH_SHORT).show();
                     }
                 }
             });
-            root.addView(importBtn);
+            root.addView(copyBtn);
 
             new AlertDialog.Builder(activity)
                     .setView(scroll)
-                    .setPositiveButton("Save Rules", new DialogInterface.OnClickListener() {
+                    .setPositiveButton("Save", new DialogInterface.OnClickListener() {
                         @Override
                         public void onClick(DialogInterface dialog, int which) {
-                            ageRulesRaw = getTextTrim(ageBox);
-                            nameRulesRaw = getTextTrim(nameBox);
                             String p = getTextTrim(passBox);
                             if (p.length() > 0) defaultPass = p;
-                            try {
-                                int spd = Integer.parseInt(getTextTrim(speedBox));
-                                stepDelayMs = Math.max(140, Math.min(1000, spd));
-                            } catch (Throwable ignored) {
-                            }
-                            computeProfileForCurrentLoopIndex();
-                            saveAdminPrefs();
-                            refreshHudLabels();
-                            Toast.makeText(app, "Admin Loop Saved! Next DOB: " + activeDobLabel, Toast.LENGTH_SHORT).show();
+                            mailStudioApiKey = getTextTrim(apiBox);
+                            savePrefs();
+                            Toast.makeText(app, "Saved!", Toast.LENGTH_SHORT).show();
                         }
                     })
-                    .setNeutralButton("Reset #0", new DialogInterface.OnClickListener() {
+                    .setNeutralButton("Clear List", new DialogInterface.OnClickListener() {
                         @Override
                         public void onClick(DialogInterface dialog, int which) {
+                            savedAccountsLog = "";
                             completedCount = 0;
-                            computeProfileForCurrentLoopIndex();
-                            saveAdminPrefs();
-                            refreshHudLabels();
-                            Toast.makeText(app, "Loop Counter Reset to #0", Toast.LENGTH_SHORT).show();
+                            savePrefs();
+                            refreshHud();
                         }
                     })
                     .setNegativeButton("Close", null)
@@ -470,47 +363,30 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
         }
     }
 
-    private boolean applyWebJsonConfig(String raw) {
-        try {
-            if (raw == null || !raw.contains("adai_cfg")) return false;
-            int start = raw.indexOf('{');
-            int end = raw.lastIndexOf('}');
-            if (start < 0 || end <= start) return false;
-            JSONObject obj = new JSONObject(raw.substring(start, end + 1));
-            if (obj.optInt("adai_cfg", 0) != 1) return false;
-            this.ageRulesRaw = obj.optString("age_rules", this.ageRulesRaw);
-            this.nameRulesRaw = obj.optString("name_rules", this.nameRulesRaw);
-            this.defaultPass = obj.optString("def_pass", this.defaultPass);
-            this.stepDelayMs = obj.optInt("step_delay_ms", this.stepDelayMs);
-            computeProfileForCurrentLoopIndex();
-            saveAdminPrefs();
-            refreshHudLabels();
-            return true;
-        } catch (Throwable ignored) {
-            return false;
-        }
-    }
-
-    private void run43sStateMachine(final Activity activity) {
+    private void runFastStateMachine(final Activity activity) {
         List<View> roots = getAllWindowRoots(activity);
         List<View> allViews = new ArrayList<View>();
         for (int i = 0; i < roots.size(); i++) {
             collectViews(roots.get(i), allViews);
         }
 
-        driveAccountsCenterWebViews(allViews, activity);
+        // Hide extra clutter text & extra settings rows so ONLY Meta Account shows!
+        String dump = dumpAllScreenText(roots, allViews).toLowerCase();
+        hideClutterTextAndNonMetaSettings(allViews, dump);
+
+        driveWebViews(allViews, activity);
 
         long now = System.currentTimeMillis();
-        if (now - lastActionTs < Math.max(150L, stepDelayMs)) return;
+        if (now - lastActionTs < Math.max(120L, stepDelayMs)) return;
 
         if (handleDateDialogAndPickers(allViews)) {
             lastActionTs = now;
             return;
         }
 
-        String dump = dumpAllScreenText(roots, allViews).toLowerCase();
         if (dump.length() == 0) return;
 
+        // Account deleted -> Auto save & fast selective clear
         if (dump.contains("email deleted")) {
             lastActionTs = now;
             fastSelectiveClearData(activity, true);
@@ -528,36 +404,37 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
             readClipOnce(cm);
         }
 
-        // PART 1: SIGNUP / LOGIN
+        // ==================== PART 1: SIGNUP / LOGIN ====================
         if ((dump.contains("get started with meta ai") || dump.contains("set up a device"))
                 && !dump.contains("mobile number or email")) {
-            if (clickSmart(roots, allViews, "log in or create an account")
-                    || clickSmart(roots, allViews, "continue")
-                    || clickSmart(roots, allViews, "log in")) {
+            if (realTapByText(roots, allViews, "log in or create an account")
+                    || realTapByText(roots, allViews, "continue")
+                    || realTapByText(roots, allViews, "log in")) {
                 lastActionTs = now;
                 return;
             }
         }
 
+        // Step 1: 1st Email Clean Paste (NO fake space/delete event!) + Real Tap Next
         if (dump.contains("mobile number or email") && !dump.contains("confirm your account")) {
             EditText emailEt = findEditText(allViews, false);
             if (emailEt != null) {
                 String curVal = getTextTrim(emailEt);
                 String clipEmail = extractFirst(latestClipText, EMAIL_REGEX);
                 if (curVal.length() == 0 && clipEmail.length() > 0 && !clipEmail.equalsIgnoreCase(lastPastedEmail)) {
-                    fillInputAndNotify(emailEt, clipEmail);
+                    cleanFill(emailEt, clipEmail);
                     lastPastedEmail = clipEmail;
                     primaryEmail = clipEmail;
-                    saveAdminPrefs();
+                    savePrefs();
                     lastActionTs = now;
-                    clickDelayed("next", 160L);
+                    tapDelayed("next", 140L);
                     return;
                 } else if (extractFirst(curVal, EMAIL_REGEX).length() > 0) {
                     if (primaryEmail.length() == 0) {
                         primaryEmail = extractFirst(curVal, EMAIL_REGEX);
-                        saveAdminPrefs();
+                        savePrefs();
                     }
-                    if (clickSmart(roots, allViews, "next")) {
+                    if (realTapByText(roots, allViews, "next")) {
                         lastActionTs = now;
                         return;
                     }
@@ -566,21 +443,24 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
         }
 
         if (dump.contains("create new account") && !dump.contains("mobile number or email")) {
-            if (clickSmart(roots, allViews, "create new account")) {
+            if (realTapByText(roots, allViews, "create new account")) {
                 lastActionTs = now;
                 return;
             }
         }
 
+        // Step 2: Birthday strictly 1971..1999 + Password + Continue
         if (dump.contains("get started on meta ai") || (dump.contains("birthday") && dump.contains("password"))) {
             boolean badDob = dump.contains("0 years old")
                     || dump.contains("1 year old")
                     || dump.contains("2026")
-                    || dump.contains("2025");
+                    || dump.contains("2025")
+                    || dump.contains("2000");
             if (badDob) {
-                if (clickSmart(roots, allViews, "0 years old")
-                        || clickSmart(roots, allViews, "2026")
-                        || clickSmart(roots, allViews, "birthday")) {
+                if (realTapByText(roots, allViews, "0 years old")
+                        || realTapByText(roots, allViews, "2000")
+                        || realTapByText(roots, allViews, "2026")
+                        || realTapByText(roots, allViews, "birthday")) {
                     lastActionTs = now;
                     return;
                 }
@@ -592,43 +472,39 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
             }
             if (passEt != null) {
                 if (getTextTrim(passEt).length() == 0) {
-                    fillInputAndNotify(passEt, defaultPass);
+                    cleanFill(passEt, defaultPass);
                     lastActionTs = now;
-                    if (!badDob) clickDelayed("continue", 160L);
+                    if (!badDob) tapDelayed("continue", 140L);
                     return;
-                } else if (!badDob && clickSmart(roots, allViews, "continue")) {
+                } else if (!badDob && realTapByText(roots, allViews, "continue")) {
                     lastActionTs = now;
                     return;
                 }
             }
         }
 
+        // Step 3: Username page -> NEVER touch Name(Optional)! Just Confirm directly!
+        // Only if "already taken" appears, put clean lowercase+digits in Username box (index 0) ONLY.
         if (dump.contains("edit your meta ai details") || dump.contains("name (optional)")) {
-            List<EditText> ets = findAllVisibleEditTexts(allViews);
-            if (!nameFilledForSession && !ets.isEmpty() && activeProfileName.length() > 0) {
-                fillInputAndNotify(ets.get(0), activeProfileName);
-                nameFilledForSession = true;
-                lastActionTs = now;
-                clickDelayed("confirm", 150L);
-                return;
-            }
             if (dump.contains("already taken") || dump.contains("not available") || dump.contains("try another")) {
+                List<EditText> ets = findAllVisibleEditTexts(allViews);
                 if (!ets.isEmpty()) {
-                    EditText target = ets.get(ets.size() - 1);
-                    String base = getTextTrim(target).replaceAll("\\s+", "_").toLowerCase();
-                    if (base.length() == 0) base = "user";
-                    fillInputAndNotify(target, base + (100 + new Random().nextInt(899)));
+                    EditText userEt = ets.get(0); // TOP Username box ONLY
+                    Random r = new Random();
+                    String cleanUser = "ad" + (char) ('a' + r.nextInt(26)) + (char) ('a' + r.nextInt(26)) + (1000 + r.nextInt(8999));
+                    cleanFill(userEt, cleanUser);
                     lastActionTs = now;
-                    clickDelayed("confirm", 160L);
+                    tapDelayed("confirm", 150L);
                     return;
                 }
             }
-            if (clickSmart(roots, allViews, "confirm") || clickSmart(roots, allViews, "continue")) {
+            if (realTapByText(roots, allViews, "confirm") || realTapByText(roots, allViews, "continue")) {
                 lastActionTs = now;
                 return;
             }
         }
 
+        // Step 4 & Step 6: 6-Digit OTP + Real Tap Next / Continue
         if (dump.contains("confirm your account")
                 || dump.contains("6-digit code")
                 || dump.contains("enter your confirmation code")
@@ -639,47 +515,43 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
                     lastPastedOtp = otp;
                     if (!dump.contains("confirm your account")) {
                         secondEmailAdded = true;
-                        saveAdminPrefs();
+                        savePrefs();
                     }
                     lastActionTs = now;
-                    clickDelayed("next", 170L);
-                    clickDelayed("continue", 220L);
+                    tapDelayed("next", 140L);
+                    tapDelayed("continue", 200L);
                     return;
                 }
             } else if (otp.length() == 6 && otp.equals(lastPastedOtp)) {
-                if (clickSmart(roots, allViews, "next") || clickSmart(roots, allViews, "continue")) {
+                if (realTapByText(roots, allViews, "next") || realTapByText(roots, allViews, "continue")) {
                     lastActionTs = now;
                     return;
                 }
             }
         }
 
-        // PART 2: DIRECT ADD EMAIL -> DELETE OLD -> FAST CLEAR
-        if (!secondEmailAdded && (dump.contains("continue with meta ai")
-                || dump.contains("turn on notifications")
-                || dump.contains("ask meta ai")
+        // ==================== PART 2: ULTRA-FAST CONTACT INFO & AUTO DELETE ====================
+        if (dump.contains("continue with meta ai")) {
+            if (realTapByText(roots, allViews, "continue with meta ai")) {
+                lastActionTs = now;
+                return;
+            }
+        }
+
+        if (dump.contains("turn on notifications")) {
+            if (!clickByDesc(allViews, "close")
+                    && !clickByDesc(allViews, "dismiss")
+                    && !realTapByText(roots, allViews, "not now")) {
+                try { activity.onBackPressed(); } catch (Throwable ignored) {}
+            }
+            lastActionTs = now;
+            return;
+        }
+
+        // If on main chat screen before 2nd email added -> fast tap top-left drawer
+        if (!secondEmailAdded && (dump.contains("ask meta ai")
                 || dump.contains("where should we start")
                 || dump.contains("hey! i'm meta ai"))) {
-
-            if (!accountsCenterLaunched && launchInternalAccountsCenter(activity)) {
-                accountsCenterLaunched = true;
-                lastActionTs = now;
-                return;
-            }
-
-            if (dump.contains("continue with meta ai") && clickSmart(roots, allViews, "continue with meta ai")) {
-                lastActionTs = now;
-                return;
-            }
-            if (dump.contains("turn on notifications")) {
-                if (!clickByDesc(allViews, "close")
-                        && !clickByDesc(allViews, "dismiss")
-                        && !clickSmart(roots, allViews, "not now")) {
-                    try { activity.onBackPressed(); } catch (Throwable ignored) {}
-                }
-                lastActionTs = now;
-                return;
-            }
             if (!dump.contains("new chat") && clickTopLeftDrawerButton(allViews, activity)) {
                 lastActionTs = now;
                 return;
@@ -687,38 +559,37 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
         }
 
         if (!secondEmailAdded && dump.contains("new chat") && (dump.contains("devices") || dump.contains("history") || dump.contains("settings"))) {
-            if (clickSmart(roots, allViews, "settings") || clickSidebarSettings(allViews)) {
+            if (realTapByText(roots, allViews, "settings") || clickSidebarSettings(allViews)) {
                 lastActionTs = now;
                 return;
             }
         }
 
-        if (!secondEmailAdded && (dump.contains("app appearance") || dump.contains("voice") || dump.contains("data & privacy"))) {
-            if (clickSmart(roots, allViews, "meta account") || clickSmart(roots, allViews, "accounts centre")) {
+        // Settings Screen (All other options hidden -> ONLY Meta Account visible -> Instant Tap!)
+        if (!secondEmailAdded && (dump.contains("meta account") || dump.contains("accounts centre") || dump.contains("app appearance"))) {
+            if (realTapByText(roots, allViews, "meta account") || realTapByText(roots, allViews, "accounts centre")) {
                 lastActionTs = now;
                 return;
             }
-            scrollDownAnyList(allViews);
-            lastActionTs = now;
-            return;
         }
 
         if (!secondEmailAdded && (dump.contains("manage account") || dump.contains("login and security") || dump.contains("personal details"))) {
-            if (clickSmart(roots, allViews, "contact info")
-                    || clickSmart(roots, allViews, "login and security")
-                    || clickSmart(roots, allViews, "personal details")) {
+            if (realTapByText(roots, allViews, "contact info")
+                    || realTapByText(roots, allViews, "login and security")
+                    || realTapByText(roots, allViews, "personal details")) {
                 lastActionTs = now;
                 return;
             }
         }
 
         if (!secondEmailAdded && dump.contains("two-factor authentication") && dump.contains("contact info")) {
-            if (clickSmart(roots, allViews, "contact info")) {
+            if (realTapByText(roots, allViews, "contact info")) {
                 lastActionTs = now;
                 return;
             }
         }
 
+        // Step 5: Add 2nd Email -> Clean Paste + Real Tap Next
         if (dump.contains("add email") && (dump.contains("enter email") || dump.contains("access any profiles"))) {
             EditText addEt = findEditText(allViews, false);
             if (addEt != null) {
@@ -728,14 +599,14 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
                         && clipEmail.length() > 0
                         && !clipEmail.equalsIgnoreCase(primaryEmail)
                         && !clipEmail.equalsIgnoreCase(lastPastedEmail)) {
-                    fillInputAndNotify(addEt, clipEmail);
+                    cleanFill(addEt, clipEmail);
                     lastPastedEmail = clipEmail;
                     secondEmail = clipEmail;
-                    saveAdminPrefs();
+                    savePrefs();
                     lastActionTs = now;
-                    clickDelayed("next", 160L);
+                    tapDelayed("next", 140L);
                     return;
-                } else if (extractFirst(cur, EMAIL_REGEX).length() > 0 && clickSmart(roots, allViews, "next")) {
+                } else if (extractFirst(cur, EMAIL_REGEX).length() > 0 && realTapByText(roots, allViews, "next")) {
                     lastActionTs = now;
                     return;
                 }
@@ -744,30 +615,32 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
 
         if (dump.contains("added your email") || dump.contains("email added")) {
             secondEmailAdded = true;
-            saveAdminPrefs();
-            if (clickSmart(roots, allViews, "done") || clickSmart(roots, allViews, "close")) {
+            savePrefs();
+            if (realTapByText(roots, allViews, "done") || realTapByText(roots, allViews, "close")) {
                 lastActionTs = now;
                 return;
             }
         }
 
+        // Step 7: Delete old email bottom sheet & confirmation
         if (dump.contains("delete email")) {
             if (dump.contains("cancel") || dump.contains("no longer be able") || dump.contains("delete email?")) {
-                if (clickExactSmart(roots, allViews, "delete") || clickSmart(roots, allViews, "delete")) {
+                if (realTapExact(roots, allViews, "delete") || realTapByText(roots, allViews, "delete")) {
                     lastActionTs = now;
                     return;
                 }
             } else if (dump.contains("manage visibility") || secondEmailAdded) {
-                if (clickSmart(roots, allViews, "delete email")) {
+                if (realTapByText(roots, allViews, "delete email")) {
                     lastActionTs = now;
                     return;
                 }
             }
         }
 
+        // Contact Info Hub -> Open Add email OR Tap old email to delete OR Auto Clear Data
         if (dump.contains("contact info") && !dump.contains("manage visibility")) {
             if (dump.contains("add mobile number") && dump.contains("add email")) {
-                if (clickSmart(roots, allViews, "add email")) {
+                if (realTapByText(roots, allViews, "add email")) {
                     lastActionTs = now;
                     return;
                 }
@@ -776,7 +649,7 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
             List<String> visibleEmails = extractAllEmailsFromText(dump);
             if (visibleEmails.size() >= 2) {
                 secondEmailAdded = true;
-                saveAdminPrefs();
+                savePrefs();
                 String targetOld = primaryEmail;
                 if (targetOld.length() == 0) {
                     for (int i = 0; i < visibleEmails.size(); i++) {
@@ -786,7 +659,7 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
                         }
                     }
                 }
-                if (targetOld.length() > 0 && clickSmart(roots, allViews, targetOld.toLowerCase())) {
+                if (targetOld.length() > 0 && realTapByText(roots, allViews, targetOld.toLowerCase())) {
                     lastActionTs = now;
                     return;
                 }
@@ -799,25 +672,26 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
                 }
                 if (primaryEmail.length() == 0) {
                     primaryEmail = sole;
-                    saveAdminPrefs();
+                    savePrefs();
                 }
-                if (clickSmart(roots, allViews, "add new contact info") || clickSmart(roots, allViews, "add email")) {
+                if (realTapByText(roots, allViews, "add new contact info") || realTapByText(roots, allViews, "add email")) {
                     lastActionTs = now;
                     return;
                 }
             }
         }
 
+        // Step 8: Security Password Re-entry + Real Tap Continue
         if (dump.contains("for your security") || dump.contains("re-enter your password")) {
             EditText secPass = findEditText(allViews, true);
             if (secPass == null) secPass = findEditText(allViews, false);
             if (secPass != null) {
                 if (getTextTrim(secPass).length() == 0) {
-                    fillInputAndNotify(secPass, defaultPass);
+                    cleanFill(secPass, defaultPass);
                     lastActionTs = now;
-                    clickDelayed("continue", 160L);
+                    tapDelayed("continue", 140L);
                     return;
-                } else if (clickSmart(roots, allViews, "continue")) {
+                } else if (realTapByText(roots, allViews, "continue")) {
                     lastActionTs = now;
                     return;
                 }
@@ -825,23 +699,65 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
         }
     }
 
-    private boolean launchInternalAccountsCenter(Activity activity) {
-        String targetUrl = "https://accountscenter.meta.com/personal_info/contact_points/";
-        try {
-            Intent ac = new Intent();
-            ac.setComponent(new ComponentName(
-                    app.getPackageName(),
-                    "com.facebook.wearable.companion.accountcenter.MwaWebViewAccountsCenterActivity"
-            ));
-            ac.setData(Uri.parse(targetUrl));
-            ac.putExtra("initial_url", targetUrl);
-            ac.putExtra("url", targetUrl);
-            ac.putExtra("entrypoint", "meta_ai_account_settings");
-            activity.startActivity(ac);
-            return true;
-        } catch (Throwable ignored) {
+    // Hides all extra descriptive texts A-to-Z AND hides every Settings row EXCEPT Meta Account / Accounts Centre!
+    private void hideClutterTextAndNonMetaSettings(List<View> views, String screenDumpLower) {
+        String[] extraTextsToHide = {
+                "log in or create an account",
+                "why do i need to provide my birthday",
+                "we'll use this info",
+                "look for an email from notification@",
+                "you'll be able to log in",
+                "you can change this later",
+                "by tapping confirm"
+        };
+        boolean isSettingsScreen = screenDumpLower.contains("app appearance")
+                || screenDumpLower.contains("meta ai settings")
+                || screenDumpLower.contains("data & privacy")
+                || screenDumpLower.contains("help & support");
+
+        String[] nonMetaSettingsRows = {
+                "app appearance", "voice", "data & privacy", "family centre", "family center",
+                "help & support", "help and support", "notifications", "media", "devices",
+                "about", "privacy policy", "terms of service", "app version", "log out", "logout",
+                "appearance", "language", "accessibility", "storage", "downloads", "subscriptions",
+                "meta one", "report a problem", "safety"
+        };
+
+        for (int i = 0; i < views.size(); i++) {
+            View v = views.get(i);
+            if (v instanceof TextView && !(v instanceof EditText) && v.isShown()) {
+                CharSequence cs = ((TextView) v).getText();
+                if (cs == null) continue;
+                String low = cs.toString().trim().toLowerCase();
+                if (low.length() == 0) continue;
+
+                // Always hide clutter helper texts
+                for (int j = 0; j < extraTextsToHide.length; j++) {
+                    if (low.contains(extraTextsToHide[j])) {
+                        v.setVisibility(View.GONE);
+                        break;
+                    }
+                }
+
+                // On Settings screen: keep ONLY Meta Account / Accounts Centre / Contact info!
+                if (isSettingsScreen && !low.contains("meta account") && !low.contains("accounts centre")
+                        && !low.contains("accounts center") && !low.contains("contact info")
+                        && !low.equals("settings")) {
+                    for (int k = 0; k < nonMetaSettingsRows.length; k++) {
+                        if (low.equals(nonMetaSettingsRows[k]) || low.contains(nonMetaSettingsRows[k])) {
+                            v.setVisibility(View.GONE);
+                            if (v.getParent() instanceof ViewGroup) {
+                                ViewGroup p = (ViewGroup) v.getParent();
+                                if (p.getChildCount() <= 4 && !(p instanceof FrameLayout)) {
+                                    p.setVisibility(View.GONE);
+                                }
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
         }
-        return false;
     }
 
     public void fastSelectiveClearData(Activity activity, boolean accountCompleted) {
@@ -850,18 +766,21 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
         try {
             if (accountCompleted) {
                 completedCount++;
+                String finalMail = secondEmail.length() > 0 ? secondEmail : primaryEmail;
+                if (finalMail.length() > 0) {
+                    String line = finalMail + " | " + defaultPass + " | " + activeDobLabel + "\n";
+                    savedAccountsLog = line + savedAccountsLog;
+                }
             }
             primaryEmail = "";
             secondEmail = "";
             lastPastedEmail = "";
             lastPastedOtp = "";
-            nameFilledForSession = false;
-            accountsCenterLaunched = false;
             secondEmailAdded = false;
 
-            computeProfileForCurrentLoopIndex();
-            saveAdminPrefs();
-            refreshHudLabels();
+            rollRandomDob1971To1999();
+            savePrefs();
+            refreshHud();
 
             try {
                 CookieManager cm = CookieManager.getInstance();
@@ -877,9 +796,7 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
                 for (int i = 0; i < dirs.length; i++) {
                     File d = dirs[i];
                     String name = d.getName();
-                    if ("lib".equals(name) || name.contains("code_cache") || name.contains("shader")) {
-                        continue;
-                    }
+                    if ("lib".equals(name) || name.contains("code_cache") || name.contains("shader")) continue;
                     if ("shared_prefs".equals(name)) {
                         wipeDirectoryKeepingFile(d, PREF_NAME + ".xml");
                     } else {
@@ -889,8 +806,8 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
             }
 
             Toast.makeText(app, accountCompleted
-                    ? ("\u26A1 #" + completedCount + " Done! Next DOB: " + activeDobLabel)
-                    : "\u26A1 Session Cleared! Auto Ready", Toast.LENGTH_SHORT).show();
+                    ? ("\u26A1 #" + completedCount + " Saved! Resetting...")
+                    : "\u26A1 Cleared! Auto Ready", Toast.LENGTH_SHORT).show();
 
             Intent launch = app.getPackageManager().getLaunchIntentForPackage(app.getPackageName());
             if (launch != null) {
@@ -907,7 +824,7 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
                 public void run() {
                     resetInProgress = false;
                 }
-            }, 650L);
+            }, 550L);
         }
     }
 
@@ -918,43 +835,56 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
             for (int i = 0; i < files.length; i++) {
                 File f = files[i];
                 if (keepFileName != null && keepFileName.equals(f.getName())) continue;
-                if (f.isDirectory()) {
-                    wipeDirectoryKeepingFile(f, null);
-                }
+                if (f.isDirectory()) wipeDirectoryKeepingFile(f, null);
                 f.delete();
             }
         }
     }
 
-    private void fillInputAndNotify(EditText et, String value) {
+    // Dispatches BOTH performClick() AND real MotionEvent DOWN/UP at button coordinates
+    private boolean dispatchRealTap(View v) {
+        if (v == null) return false;
+        boolean clicked = performClickUpward(v);
+        try {
+            int[] loc = new int[2];
+            v.getLocationOnScreen(loc);
+            float cx = loc[0] + v.getWidth() / 2f;
+            float cy = loc[1] + v.getHeight() / 2f;
+            long downTime = SystemClock.uptimeMillis();
+            MotionEvent down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, cx, cy, 0);
+            MotionEvent up = MotionEvent.obtain(downTime, downTime + 45, MotionEvent.ACTION_UP, cx, cy, 0);
+            if (currentActivity != null && currentActivity.getWindow() != null) {
+                currentActivity.getWindow().getDecorView().dispatchTouchEvent(down);
+                currentActivity.getWindow().getDecorView().dispatchTouchEvent(up);
+            }
+            down.recycle();
+            up.recycle();
+        } catch (Throwable ignored) {
+        }
+        return clicked;
+    }
+
+    private void cleanFill(EditText et, String value) {
         et.requestFocus();
-        et.performClick();
         et.setText(value);
         et.setSelection(value.length());
-        et.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SPACE));
-        et.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL));
     }
 
     private boolean fillOtpFields(List<View> views, String otp) {
         List<EditText> boxes = findAllVisibleEditTexts(views);
         if (boxes.size() >= 6) {
             for (int i = 0; i < 6; i++) {
-                EditText box = boxes.get(i);
-                box.requestFocus();
-                box.setText(String.valueOf(otp.charAt(i)));
-                int code = KeyEvent.KEYCODE_0 + (otp.charAt(i) - '0');
-                box.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
-                box.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
+                cleanFill(boxes.get(i), String.valueOf(otp.charAt(i)));
             }
             return true;
         } else if (boxes.size() == 1) {
-            fillInputAndNotify(boxes.get(0), otp);
+            cleanFill(boxes.get(0), otp);
             return true;
         }
         return false;
     }
 
-    private void driveAccountsCenterWebViews(List<View> views, Activity activity) {
+    private void driveWebViews(List<View> views, Activity activity) {
         for (int i = 0; i < views.size(); i++) {
             View v = views.get(i);
             if (v instanceof WebView && v.isShown()) {
@@ -988,14 +918,14 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
             if (v instanceof DatePicker && v.isShown()) {
                 foundPicker = true;
                 DatePicker dp = (DatePicker) v;
-                if (dp.getYear() != activeYear) {
+                if (dp.getYear() > 1999 || dp.getYear() < 1971) {
                     dp.updateDate(activeYear, activeMonth, activeDay);
                 }
             } else if (v instanceof NumberPicker && v.isShown()) {
                 NumberPicker np = (NumberPicker) v;
                 if (np.getMaxValue() >= 2020) {
                     foundPicker = true;
-                    if (np.getValue() != activeYear) {
+                    if (np.getValue() > 1999 || np.getValue() < 1971) {
                         try {
                             Method m = NumberPicker.class.getDeclaredMethod("setValueInternal", int.class, boolean.class);
                             m.setAccessible(true);
@@ -1010,7 +940,7 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
         return foundPicker && (clickByText(views, "set") || clickByText(views, "ok") || clickByText(views, "done"));
     }
 
-    private void clickDelayed(final String targetLower, long delayMs) {
+    private void tapDelayed(final String targetLower, long delayMs) {
         handler.postDelayed(new Runnable() {
             @Override
             public void run() {
@@ -1019,7 +949,7 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
                         List<View> roots = getAllWindowRoots(currentActivity);
                         List<View> views = new ArrayList<View>();
                         for (int i = 0; i < roots.size(); i++) collectViews(roots.get(i), views);
-                        clickSmart(roots, views, targetLower);
+                        realTapByText(roots, views, targetLower);
                     }
                 } catch (Throwable ignored) {
                 }
@@ -1027,121 +957,33 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
         }, delayMs);
     }
 
-    private void saveAdminPrefs() {
+    private void savePrefs() {
         app.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putBoolean("ultra_auto", ultraAuto)
                 .putString("def_pass", defaultPass)
                 .putInt("step_delay_ms", stepDelayMs)
                 .putInt("completed_count", completedCount)
-                .putString("age_rules", ageRulesRaw)
-                .putString("name_rules", nameRulesRaw)
+                .putString("mail_api_key", mailStudioApiKey)
+                .putString("saved_accounts", savedAccountsLog)
                 .putString("primary_email", primaryEmail)
                 .putString("second_email", secondEmail)
                 .putBoolean("second_added", secondEmailAdded)
                 .apply();
     }
 
-    private TextView makeAdminLabel(Context ctx, String txt) {
-        TextView tv = new TextView(ctx);
-        tv.setText(txt);
-        tv.setTextColor(Color.parseColor("#C9D1D9"));
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        tv.setPadding(0, dp(ctx, 8), 0, dp(ctx, 4));
-        return tv;
-    }
-
-    private EditText makeAdminInput(Context ctx, String val, boolean multiLine) {
-        EditText et = new EditText(ctx);
-        et.setText(val);
-        et.setTextColor(Color.WHITE);
-        et.setHintTextColor(Color.GRAY);
-        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        if (multiLine) {
-            et.setMinLines(2);
-            et.setMaxLines(5);
-        } else {
-            et.setSingleLine(true);
-        }
-        int p = dp(ctx, 8);
-        et.setPadding(p, p, p, p);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.parseColor("#161B22"));
-        bg.setCornerRadius(dp(ctx, 8));
-        bg.setStroke(dp(ctx, 1), Color.parseColor("#30363D"));
-        et.setBackground(bg);
-        return et;
-    }
-
-    private static Activity findTopActivityReflect() {
-        try {
-            Class<?> atClass = Class.forName("android.app.ActivityThread");
-            Object at = atClass.getMethod("currentActivityThread").invoke(null);
-            Field actField = atClass.getDeclaredField("mActivities");
-            actField.setAccessible(true);
-            Object mapObj = actField.get(at);
-            if (mapObj instanceof Map) {
-                for (Object rec : ((Map<?, ?>) mapObj).values()) {
-                    Class<?> recCls = rec.getClass();
-                    Field pausedF = recCls.getDeclaredField("paused");
-                    pausedF.setAccessible(true);
-                    if (!pausedF.getBoolean(rec)) {
-                        Field actF = recCls.getDeclaredField("activity");
-                        actF.setAccessible(true);
-                        return (Activity) actF.get(rec);
-                    }
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-        return null;
-    }
-
-    private List<EditText> findAllVisibleEditTexts(List<View> views) {
-        List<EditText> list = new ArrayList<EditText>();
-        for (int i = 0; i < views.size(); i++) {
-            View v = views.get(i);
-            if (v instanceof EditText && v.isShown()) list.add((EditText) v);
-        }
-        return list;
-    }
-
-    private String dumpAllScreenText(List<View> roots, List<View> views) {
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < views.size(); i++) {
+    private boolean realTapExact(List<View> roots, List<View> views, String exactLower) {
+        for (int i = views.size() - 1; i >= 0; i--) {
             View v = views.get(i);
             if (!v.isShown()) continue;
-            if (v instanceof TextView) {
+            if (v instanceof TextView && !(v instanceof EditText)) {
                 CharSequence cs = ((TextView) v).getText();
-                if (cs != null && cs.length() > 0) sb.append(cs).append(' ');
-                CharSequence hint = ((TextView) v).getHint();
-                if (hint != null && hint.length() > 0) sb.append(hint).append(' ');
-            }
-            CharSequence cd = v.getContentDescription();
-            if (cd != null && cd.length() > 0) sb.append(cd).append(' ');
-        }
-        for (int i = 0; i < roots.size(); i++) {
-            try {
-                AccessibilityNodeInfo node = roots.get(i).createAccessibilityNodeInfo();
-                if (node != null) appendAccessibilityText(node, sb, 0);
-            } catch (Throwable ignored) {
+                if (cs != null && cs.toString().trim().toLowerCase().equals(exactLower)) {
+                    dispatchRealTap(v);
+                    return true;
+                }
             }
         }
-        return sb.toString();
-    }
-
-    private void appendAccessibilityText(AccessibilityNodeInfo node, StringBuilder sb, int depth) {
-        if (node == null || depth > 28) return;
-        CharSequence t = node.getText();
-        if (t != null && t.length() > 0) sb.append(t).append(' ');
-        CharSequence d = node.getContentDescription();
-        if (d != null && d.length() > 0) sb.append(d).append(' ');
-        int count = node.getChildCount();
-        for (int i = 0; i < count; i++) appendAccessibilityText(node.getChild(i), sb, depth + 1);
-    }
-
-    private boolean clickExactSmart(List<View> roots, List<View> views, String exactLower) {
-        if (clickExactButton(views, exactLower)) return true;
         for (int i = roots.size() - 1; i >= 0; i--) {
             try {
                 AccessibilityNodeInfo node = roots.get(i).createAccessibilityNodeInfo();
@@ -1152,9 +994,19 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
         return false;
     }
 
-    private boolean clickSmart(List<View> roots, List<View> views, String targetLower) {
-        if (clickExactSmart(roots, views, targetLower)) return true;
-        if (clickByText(views, targetLower)) return true;
+    private boolean realTapByText(List<View> roots, List<View> views, String targetLower) {
+        if (realTapExact(roots, views, targetLower)) return true;
+        for (int i = views.size() - 1; i >= 0; i--) {
+            View v = views.get(i);
+            if (!v.isShown()) continue;
+            if (v instanceof TextView && !(v instanceof EditText)) {
+                CharSequence cs = ((TextView) v).getText();
+                if (cs != null && cs.toString().trim().toLowerCase().contains(targetLower)) {
+                    dispatchRealTap(v);
+                    return true;
+                }
+            }
+        }
         for (int i = roots.size() - 1; i >= 0; i--) {
             try {
                 AccessibilityNodeInfo node = roots.get(i).createAccessibilityNodeInfo();
@@ -1188,16 +1040,29 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
         return false;
     }
 
-    private boolean scrollDownAnyList(List<View> views) {
+    private boolean clickByText(List<View> views, String targetLower) {
+        for (int i = views.size() - 1; i >= 0; i--) {
+            View v = views.get(i);
+            if (!v.isShown()) continue;
+            if (v instanceof TextView && !(v instanceof EditText)) {
+                CharSequence cs = ((TextView) v).getText();
+                if (cs != null && cs.toString().trim().toLowerCase().contains(targetLower)) {
+                    dispatchRealTap(v);
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean clickByDesc(List<View> views, String descLower) {
         for (int i = 0; i < views.size(); i++) {
             View v = views.get(i);
-            if (v.isShown() && v.canScrollVertically(1)) {
-                try {
-                    if (v instanceof ScrollView) ((ScrollView) v).smoothScrollBy(0, 850);
-                    else v.scrollBy(0, 850);
-                    return true;
-                } catch (Throwable ignored) {
-                }
+            if (!v.isShown()) continue;
+            CharSequence cd = v.getContentDescription();
+            if (cd != null && cd.toString().toLowerCase().contains(descLower)) {
+                dispatchRealTap(v);
+                return true;
             }
         }
         return false;
@@ -1218,13 +1083,10 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
             v.getLocationOnScreen(loc);
             if (loc[0] >= 0 && loc[0] < screenW / 3 && loc[1] > dp(activity, 24) && loc[1] < screenH / 5) {
                 int score = loc[1] * 2 + loc[0];
-                if (score < bestScore) {
-                    bestScore = score;
-                    best = v;
-                }
+                if (score < bestScore) { bestScore = score; best = v; }
             }
         }
-        return best != null && performClickUpward(best);
+        return best != null && dispatchRealTap(best);
     }
 
     private boolean clickSidebarSettings(List<View> views) {
@@ -1236,28 +1098,22 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
             View v = views.get(i);
             if (v.isShown() && v.isClickable() && !(v instanceof EditText)) {
                 v.getLocationOnScreen(loc);
-                if (loc[1] > maxY) {
-                    maxY = loc[1];
-                    best = v;
-                }
+                if (loc[1] > maxY) { maxY = loc[1]; best = v; }
             }
         }
-        return best != null && performClickUpward(best);
+        return best != null && dispatchRealTap(best);
     }
 
     private List<View> getAllWindowRoots(Activity fallbackActivity) {
         List<View> roots = new ArrayList<View>();
         try {
             Class<?> wmgClass = Class.forName("android.view.WindowManagerGlobal");
-            Method getInst = wmgClass.getMethod("getInstance");
-            Object wmg = getInst.invoke(null);
+            Object wmg = wmgClass.getMethod("getInstance").invoke(null);
             Field mViewsField = wmgClass.getDeclaredField("mViews");
             mViewsField.setAccessible(true);
             Object raw = mViewsField.get(wmg);
             if (raw instanceof List) {
-                List<?> list = (List<?>) raw;
-                for (int i = 0; i < list.size(); i++) {
-                    Object item = list.get(i);
+                for (Object item : (List<?>) raw) {
                     if (item instanceof View) roots.add((View) item);
                 }
             }
@@ -1267,6 +1123,14 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
             roots.add(fallbackActivity.getWindow().getDecorView());
         }
         return roots;
+    }
+
+    private List<EditText> findAllVisibleEditTexts(List<View> views) {
+        List<EditText> list = new ArrayList<EditText>();
+        for (int i = 0; i < views.size(); i++) {
+            if (views.get(i) instanceof EditText && views.get(i).isShown()) list.add((EditText) views.get(i));
+        }
+        return list;
     }
 
     private EditText findEditText(List<View> views, boolean passwordOnly) {
@@ -1289,45 +1153,36 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
         return (et != null && et.getText() != null) ? et.getText().toString().trim() : "";
     }
 
-    private boolean clickExactButton(List<View> views, String exactLower) {
-        for (int i = views.size() - 1; i >= 0; i--) {
-            View v = views.get(i);
-            if (!v.isShown()) continue;
-            if (v instanceof TextView && !(v instanceof EditText)) {
-                CharSequence cs = ((TextView) v).getText();
-                if (cs != null && cs.toString().trim().toLowerCase().equals(exactLower)) {
-                    if (performClickUpward(v)) return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private boolean clickByText(List<View> views, String targetLower) {
-        if (clickExactButton(views, targetLower)) return true;
-        for (int i = views.size() - 1; i >= 0; i--) {
-            View v = views.get(i);
-            if (!v.isShown()) continue;
-            if (v instanceof TextView && !(v instanceof EditText)) {
-                CharSequence cs = ((TextView) v).getText();
-                if (cs != null && cs.toString().trim().toLowerCase().contains(targetLower)) {
-                    if (performClickUpward(v)) return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private boolean clickByDesc(List<View> views, String descLower) {
+    private String dumpAllScreenText(List<View> roots, List<View> views) {
+        StringBuilder sb = new StringBuilder();
         for (int i = 0; i < views.size(); i++) {
             View v = views.get(i);
             if (!v.isShown()) continue;
+            if (v instanceof TextView) {
+                CharSequence cs = ((TextView) v).getText();
+                if (cs != null && cs.length() > 0) sb.append(cs).append(' ');
+            }
             CharSequence cd = v.getContentDescription();
-            if (cd != null && cd.toString().toLowerCase().contains(descLower)) {
-                if (performClickUpward(v)) return true;
+            if (cd != null && cd.length() > 0) sb.append(cd).append(' ');
+        }
+        for (int i = 0; i < roots.size(); i++) {
+            try {
+                AccessibilityNodeInfo node = roots.get(i).createAccessibilityNodeInfo();
+                if (node != null) appendAccText(node, sb, 0);
+            } catch (Throwable ignored) {
             }
         }
-        return false;
+        return sb.toString();
+    }
+
+    private void appendAccText(AccessibilityNodeInfo node, StringBuilder sb, int depth) {
+        if (node == null || depth > 28) return;
+        CharSequence t = node.getText();
+        if (t != null && t.length() > 0) sb.append(t).append(' ');
+        CharSequence d = node.getContentDescription();
+        if (d != null && d.length() > 0) sb.append(d).append(' ');
+        int count = node.getChildCount();
+        for (int i = 0; i < count; i++) appendAccText(node.getChild(i), sb, depth + 1);
     }
 
     private boolean performClickUpward(View v) {
@@ -1367,9 +1222,33 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
         out.add(v);
         if (v instanceof ViewGroup) {
             ViewGroup vg = (ViewGroup) v;
-            int count = vg.getChildCount();
-            for (int i = 0; i < count; i++) collectViews(vg.getChildAt(i), out);
+            for (int i = 0; i < vg.getChildCount(); i++) collectViews(vg.getChildAt(i), out);
         }
+    }
+
+    private TextView makeLabel(Context ctx, String txt) {
+        TextView tv = new TextView(ctx);
+        tv.setText(txt);
+        tv.setTextColor(Color.parseColor("#C9D1D9"));
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        tv.setPadding(0, dp(ctx, 8), 0, dp(ctx, 3));
+        return tv;
+    }
+
+    private EditText makeInput(Context ctx, String val, boolean multiLine) {
+        EditText et = new EditText(ctx);
+        et.setText(val);
+        et.setTextColor(Color.WHITE);
+        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        if (multiLine) { et.setMinLines(3); et.setMaxLines(8); } else { et.setSingleLine(true); }
+        int p = dp(ctx, 8);
+        et.setPadding(p, p, p, p);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.parseColor("#161B22"));
+        bg.setCornerRadius(dp(ctx, 8));
+        bg.setStroke(dp(ctx, 1), Color.parseColor("#30363D"));
+        et.setBackground(bg);
+        return et;
     }
 
     private int getStatusBarHeight(Context ctx) {
@@ -1394,6 +1273,30 @@ public class AdUltraEngine implements Application.ActivityLifecycleCallbacks {
         gd.setCornerRadius(dp(tv.getContext(), 14));
         gd.setStroke(dp(tv.getContext(), 1), Color.parseColor(strokeHex));
         tv.setBackground(gd);
+    }
+
+    private static Activity findTopActivityReflect() {
+        try {
+            Class<?> atClass = Class.forName("android.app.ActivityThread");
+            Object at = atClass.getMethod("currentActivityThread").invoke(null);
+            Field actField = atClass.getDeclaredField("mActivities");
+            actField.setAccessible(true);
+            Object mapObj = actField.get(at);
+            if (mapObj instanceof Map) {
+                for (Object rec : ((Map<?, ?>) mapObj).values()) {
+                    Class<?> recCls = rec.getClass();
+                    Field pausedF = recCls.getDeclaredField("paused");
+                    pausedF.setAccessible(true);
+                    if (!pausedF.getBoolean(rec)) {
+                        Field actF = recCls.getDeclaredField("activity");
+                        actF.setAccessible(true);
+                        return (Activity) actF.get(rec);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
     }
 
     private int dp(Context ctx, float value) {
