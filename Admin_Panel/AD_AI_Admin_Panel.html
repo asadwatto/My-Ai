@@ -183,12 +183,12 @@
 </div>
 
 <script>
-  const ADMIN_PASS_HASH = "QUBAMTIzNA=="; // Base64("A@1234")
+  const ADMIN_PASS_HASH = "QXNhZDEyMzRA"; // Base64("Asad1234@")
   let cachedAccounts = [];
 
   function unlock() {
     const val = document.getElementById("adminPassIn").value;
-    if (btoa(val) === ADMIN_PASS_HASH || val === "A@1234") {
+    if (btoa(val) === ADMIN_PASS_HASH || val === "Asad1234@") {
       document.getElementById("lockScreen").style.display = "none";
       document.getElementById("appWrap").style.display = "block";
       fetchAll();
