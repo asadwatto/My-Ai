@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="ur">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AD AI — Admin Loop Studio & 43s Flow Web App</title>
+  <style>
+    :root {
+      --bg: #000000;
+      --panel: #0d1117;
+      --card: #161b22;
+      --border: #30363d;
+      --accent: #00d4ff;
+      --green: #1e8e3e;
+      --red: #d93025;
+      --blue: #0f4c81;
+      --text: #e6edf3;
+      --muted: #8b949e;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: var(--bg); color: var(--text); min-height: 100vh; padding: 20px; }
+    .topbar {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 14px 20px; background: var(--panel); border: 1px solid var(--border);
+      border-radius: 14px; margin-bottom: 20px; max-width: 1220px; margin-inline: auto;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .logo-box {
+      width: 40px; height: 40px; border-radius: 10px; background: #0a1226;
+      border: 2px solid var(--accent); display: grid; place-items: center;
+      font-weight: 800; font-size: 13px; line-height: 1.05; text-align: center; color: #fff;
+    }
+    .logo-box span { color: var(--accent); font-size: 11px; display: block; }
+    .grid { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 22px; max-width: 1220px; margin: 0 auto; }
+    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+    .panel {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 16px; padding: 20px;
+    }
+    h2 { font-size: 17px; margin-bottom: 6px; color: #58a6ff; }
+    .sub { font-size: 12.5px; color: var(--muted); margin-bottom: 16px; }
+    label { display: block; font-size: 12.5px; color: #c9d1d9; margin: 12px 0 6px; font-weight: 600; }
+    textarea, input {
+      width: 100%; background: var(--card); color: var(--text);
+      border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+      font-size: 13px; outline: none;
+    }
+    textarea { min-height: 76px; resize: vertical; font-family: monospace; }
+    .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+    button {
+      cursor: pointer; border: none; border-radius: 10px; padding: 10px 15px;
+      font-weight: 700; font-size: 12.5px; color: #fff; transition: 0.15s;
+    }
+    .btn-primary { background: #1f6feb; }
+    .btn-green { background: var(--green); }
+    .btn-dark { background: #21262d; border: 1px solid var(--border); }
+    .preview-table {
+      width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 12px;
+    }
+    .preview-table th, .preview-table td {
+      border: 1px solid var(--border); padding: 7px 9px; text-align: left;
+    }
+    .preview-table th { background: var(--card); color: var(--accent); }
+
+    .phone-wrap { display: flex; flex-direction: column; align-items: center; }
+    .phone {
+      width: 340px; height: 670px; background: #0b0f14; border: 3px solid #2b313a;
+      border-radius: 34px; position: relative; overflow: hidden; display: flex; flex-direction: column;
+      box-shadow: 0 16px 45px rgba(0,0,0,0.75);
+    }
+    .status-bar {
+      height: 30px; background: #070a0e; display: flex; justify-content: space-between;
+      align-items: center; padding: 0 18px; font-size: 11px; color: #9aa0a6;
+      border-bottom: 1px solid #141a22;
+    }
+    .hud-bar {
+      display: flex; justify-content: flex-end; gap: 6px; padding: 8px 12px 4px;
+    }
+    .pill {
+      font-size: 10.5px; font-weight: 700; padding: 4px 10px; border-radius: 14px;
+      cursor: pointer; user-select: none; color: #fff;
+    }
+    .pill-admin { background: var(--blue); border: 1px solid #64b5f6; }
+    .pill-auto-on { background: var(--green); border: 1px solid #81c995; }
+    .pill-auto-off { background: #3c4043; border: 1px solid #9aa0a6; }
+    .pill-clear { background: var(--red); border: 1px solid #f28b82; }
+    .screen-body { flex: 1; padding: 16px 18px; display: flex; flex-direction: column; justify-content: space-between; }
+    .step-badge {
+      display: inline-block; font-size: 11px; color: var(--accent);
+      background: rgba(0,212,255,0.1); border: 1px solid rgba(0,212,255,0.3);
+      padding: 3px 9px; border-radius: 99px; margin-bottom: 10px;
+    }
+    .scr-title { font-size: 19px; font-weight: 700; margin-bottom: 6px; }
+    .scr-desc { font-size: 12.5px; color: var(--muted); margin-bottom: 14px; line-height: 1.4; }
+    .mock-box {
+      background: #141a23; border: 1px solid #2b3544; border-radius: 10px;
+      padding: 11px 12px; margin-bottom: 10px; font-size: 13px; color: #fff;
+    }
+    .mock-btn {
+      width: 100%; background: #0064e0; padding: 12px; border-radius: 22px;
+      text-align: center; font-weight: 700; font-size: 13.5px; cursor: pointer;
+    }
+    .clip-bar {
+      width: 340px; margin-top: 12px; background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 10px;
+    }
+    .clip-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
+    .clip-btns button { padding: 7px 8px; font-size: 11.5px; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand">
+      <div class="logo-box">AD<span>AI</span></div>
+      <div>
+        <div style="font-weight:800;font-size:16px;">AD AI — Admin Loop Studio & 43s Web App</div>
+        <div style="font-size:12px;color:var(--muted);">No ADB Required • Pure Dark Mode • Direct APK Config Sync & Live Simulator</div>
+      </div>
+    </div>
+    <div id="syncStatus" style="font-size:12px;color:#81c995;font-weight:700;">Loop Active: #0</div>
+  </div>
+
+  <div class="grid">
+    <div class="panel">
+      <h2>⚙ Admin Loop Configuration (Part 1 & Part 2)</h2>
+      <p class="sub">یہاں اپنے بیچ رولز سیٹ کریں۔ "Copy Config JSON for APK" دبا کر ایپ کے Admin Page میں ایک کلک سے امپورٹ کریں۔</p>
+
+      <label>1. Age / Birthday Batch Loop Rules (Count:MinAge-MaxAge یا Count:random)</label>
+      <textarea id="ageRules" oninput="renderQueuePreview()">5:24-30
+5:31-42
+10:random</textarea>
+
+      <label>2. Name / Username Batch Loop Rules (Count:Name یا Count:random)</label>
+      <textarea id="nameRules" oninput="renderQueuePreview()">3:Asad Khan
+3:Zain Ali
+5:random</textarea>
+
+      <div class="row2">
+        <div>
+          <label>3. Default Auto Password</label>
+          <input id="defPass" type="text" value="asad1122" oninput="renderQueuePreview()" />
+        </div>
+        <div>
+          <label>4. Auto Click Speed (ms)</label>
+          <input id="stepDelay" type="number" value="220" min="140" max="1000" oninput="renderQueuePreview()" />
+        </div>
+      </div>
+
+      <div class="btn-row">
+        <button class="btn-primary" onclick="copyConfigForApk()">📋 Copy Config JSON for APK</button>
+        <button class="btn-green" onclick="applyAndRestartSim()">▶ Test Rules in Simulator</button>
+        <button class="btn-dark" onclick="resetCounter()">↺ Reset Loop #0</button>
+      </div>
+
+      <label style="margin-top:18px;">اگلے 6 اکاؤنٹس کا لوپ پریویو (Upcoming Loop Queue):</label>
+      <table class="preview-table">
+        <thead>
+          <tr><th>Loop #</th><th>Age Rule</th><th>Generated DOB</th><th>Name</th><th>Password</th></tr>
+        </thead>
+        <tbody id="previewBody"></tbody>
+      </table>
+    </div>
+
+    <div class="panel phone-wrap">
+      <div class="phone">
+        <div class="status-bar">
+          <span>12:10</span>
+          <span>5G ▂▄▆█ 🔋94%</span>
+        </div>
+        <div class="hud-bar">
+          <div class="pill pill-admin" id="hudAdmin" onclick="alert('Admin Loop Active! Left panel se rules badlein.')">⚙ Admin #0</div>
+          <div class="pill pill-auto-on" id="hudAuto" onclick="toggleSimAuto()">⚡ Auto ON</div>
+          <div class="pill pill-clear" onclick="simClearData(false)">Clear Data</div>
+        </div>
+
+        <div class="screen-body" id="screenBody"></div>
+      </div>
+
+      <div class="clip-bar">
+        <div style="font-size:11.5px;color:var(--muted);">Mail Studio Simulated Clipboard (کلک کر کے فوری پیسٹ ٹیسٹ کریں):</div>
+        <div class="clip-btns">
+          <button class="btn-dark" onclick="simCopy('uma6@demail.cfd')">Copy 1st Email</button>
+          <button class="btn-dark" onclick="simCopy('482915')">Copy 1st OTP (482915)</button>
+          <button class="btn-dark" onclick="simCopy('new9@demail.cfd')">Copy 2nd Email</button>
+          <button class="btn-dark" onclick="simCopy('739204')">Copy 2nd OTP (739204)</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const RAND_NAMES = ["Ayan Malik", "Zain Raza", "Bilal Tariq", "Hamza Sheikh", "Saad Farooq", "Usman Javed"];
+    const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+
+    let completedCount = 0;
+    let simAuto = true;
+    let simStep = 1;
+    let simClip = "";
+    let primaryEmail = "";
+    let secondEmail = "";
+    let simTimer = null;
+
+    function resolveBatchRule(raw, idx, fallback) {
+      const lines = (raw || "").split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+      const list = [];
+      let total = 0;
+      for (const l of lines) {
+        const cIdx = l.indexOf(":");
+        if (cIdx > 0) {
+          const cnt = parseInt(l.slice(0, cIdx).trim(), 10);
+          const val = l.slice(cIdx + 1).trim();
+          if (cnt > 0 && val) { list.push({ cnt, val }); total += cnt; }
+        }
+      }
+      if (total <= 0) return fallback;
+      let pos = idx % total, acc = 0;
+      for (const item of list) { acc += item.cnt; if (pos < acc) return item.val; }
+      return fallback;
+    }
+
+    function genProfileForIndex(idx) {
+      const ageSpec = resolveBatchRule(document.getElementById("ageRules").value, idx, "random");
+      let minA = 24, maxA = 52;
+      if (ageSpec.toLowerCase() !== "random" && ageSpec.includes("-")) {
+        const p = ageSpec.split("-");
+        minA = Math.max(18, parseInt(p[0], 10) || 24);
+        maxA = Math.max(minA, parseInt(p[1], 10) || minA);
+      }
+      const age = minA + ((idx * 7) % (maxA - minA + 1));
+      const yr = 2026 - age;
+      const dob = `${1 + (idx * 3 % 27)} ${MONTHS[idx % 12]} ${yr}`;
+      const nameSpec = resolveBatchRule(document.getElementById("nameRules").value, idx, "random");
+      const name = nameSpec.toLowerCase() === "random" ? RAND_NAMES[idx % RAND_NAMES.length] : nameSpec;
+      return { ageSpec, dob, nameSpec, name, pass: document.getElementById("defPass").value || "asad1122" };
+    }
+
+    function renderQueuePreview() {
+      const tb = document.getElementById("previewBody");
+      tb.innerHTML = "";
+      for (let i = 0; i < 6; i++) {
+        const idx = completedCount + i;
+        const p = genProfileForIndex(idx);
+        tb.innerHTML += `<tr>
+          <td>#${idx}</td><td>${p.ageSpec}</td><td>${p.dob}</td><td>${p.name}</td><td>${p.pass}</td>
+        </tr>`;
+      }
+      document.getElementById("hudAdmin").textContent = `⚙ Admin #${completedCount}`;
+      document.getElementById("syncStatus").textContent = `Loop Active: #${completedCount}`;
+    }
+
+    function copyConfigForApk() {
+      const cfg = {
+        adai_cfg: 1,
+        age_rules: document.getElementById("ageRules").value.trim(),
+        name_rules: document.getElementById("nameRules").value.trim(),
+        def_pass: document.getElementById("defPass").value.trim() || "asad1122",
+        step_delay_ms: parseInt(document.getElementById("stepDelay").value, 10) || 220
+      };
+      navigator.clipboard.writeText(JSON.stringify(cfg));
+      alert("Config JSON copy ho gaya! AD AI app ke ⚙ Admin button mein ja kar 'Import Web App Config' daba dein.");
+    }
+
+    function toggleSimAuto() {
+      simAuto = !simAuto;
+      const el = document.getElementById("hudAuto");
+      el.textContent = simAuto ? "⚡ Auto ON" : "Auto OFF";
+      el.className = "pill " + (simAuto ? "pill-auto-on" : "pill-auto-off");
+      runSimAutoTick();
+    }
+
+    function simCopy(val) {
+      simClip = val;
+      runSimAutoTick();
+    }
+
+    function simClearData(completed) {
+      if (completed) completedCount++;
+      primaryEmail = ""; secondEmail = ""; simClip = ""; simStep = 1;
+      renderQueuePreview();
+      renderPhoneScreen("⚡ Fast Session Cleared! (Auto ON & Admin Rules Mehfooz Hain)");
+    }
+
+    function resetCounter() { completedCount = 0; simClearData(false); }
+    function applyAndRestartSim() { simClearData(false); }
+
+    function renderPhoneScreen(note = "") {
+      const p = genProfileForIndex(completedCount);
+      const body = document.getElementById("screenBody");
+      const screens = {
+        1: { tag: "Part 1 • Step 1/8", title: "Log in or create an account", desc: "پہلی ای میل کاپی کرتے ہی فوری پیسٹ اور Next ہوگا", box: primaryEmail || "Mobile number or email", btn: "Next" },
+        2: { tag: "Part 1 • Step 2/8", title: "Get started on Meta AI", desc: "Admin Loop کے مطابق تاریخِ پیدائش اور پاس ورڈ آٹو فل", box: `Birthday: ${p.dob}<br>Password: ${"•".repeat(p.pass.length)}`, btn: "Continue" },
+        3: { tag: "Part 1 • Step 3/8", title: "Edit your Meta AI details", desc: "Admin Loop کے مطابق نام درج اور فوری Confirm", box: `Name: ${p.name}`, btn: "Confirm" },
+        4: { tag: "Part 1 • Step 4/8", title: "Confirm your account", desc: "نیچے سے پہلا 6 ہندسوں کا OTP کاپی کریں -> فوری سبمٹ", box: /^\d{6}$/.test(simClip) ? simClip : "_ _ _ _ _ _ (6-digit code)", btn: "Continue" },
+        5: { tag: "Part 2 • Step 5/8 (Direct Jump!)", title: "Add email (Accounts Center)", desc: "چیٹ اسکرین اسکپ! MwaWebViewAccountsCenterActivity کے ذریعے سیدھا Add email۔ دوسری ای میل کاپی کریں:", box: secondEmail || "Enter email address", btn: "Next" },
+        6: { tag: "Part 2 • Step 6/8", title: "Enter your confirmation code", desc: "دوسرا 6 ہندسوں کا OTP کاپی کریں -> فوری ویریفائی", box: /^\d{6}$/.test(simClip) ? simClip : "Enter confirmation code", btn: "Next" },
+        7: { tag: "Part 2 • Step 7/8", title: "Contact info -> Delete Old Email", desc: `دوسری ای میل (${secondEmail}) ویریفائیڈ! پرانی ای میل (${primaryEmail || "uma6@demail.cfd"}) آٹو ڈیلیٹ ہو رہی ہے`, box: `🗑 Deleting: ${primaryEmail || "uma6@demail.cfd"}`, btn: "Delete email" },
+        8: { tag: "Part 2 • Step 8/8", title: "For your security", desc: "پاس ورڈ آٹو فل -> Continue -> سلیکٹیو Clear Data (Auto ON برقرار رہے گا)", box: `Password: ${"•".repeat(p.pass.length)}`, btn: "Continue" }
+      };
+      const s = screens[simStep];
+      body.innerHTML = `
+        <div>
+          <span class="step-badge">${s.tag}</span>
+          ${note ? `<div style="font-size:11.5px;color:#81c995;margin-bottom:8px;font-weight:700;">${note}</div>` : ""}
+          <div class="scr-title">${s.title}</div>
+          <div class="scr-desc">${s.desc}</div>
+          <div class="mock-box">${s.box}</div>
+        </div>
+        <div class="mock-btn" onclick="advanceStepManual()">${s.btn}</div>
+      `;
+    }
+
+    function advanceStepManual() {
+      if (simStep < 8) { simStep++; simClip = ""; renderPhoneScreen(); runSimAutoTick(); }
+      else { simClearData(true); }
+    }
+
+    function runSimAutoTick() {
+      clearTimeout(simTimer);
+      renderPhoneScreen();
+      if (!simAuto) return;
+      const delay = Math.max(250, parseInt(document.getElementById("stepDelay").value, 10) || 220);
+
+      if (simStep === 1 && simClip.includes("@")) {
+        primaryEmail = simClip; simClip = ""; renderPhoneScreen();
+        simTimer = setTimeout(() => { simStep = 2; runSimAutoTick(); }, delay);
+      } else if (simStep === 2 || simStep === 3 || simStep === 7) {
+        simTimer = setTimeout(() => { simStep++; runSimAutoTick(); }, delay + 220);
+      } else if (simStep === 4 && /^\d{6}$/.test(simClip)) {
+        simClip = "";
+        simTimer = setTimeout(() => { simStep = 5; runSimAutoTick(); }, delay);
+      } else if (simStep === 5 && simClip.includes("@") && simClip !== primaryEmail) {
+        secondEmail = simClip; simClip = ""; renderPhoneScreen();
+        simTimer = setTimeout(() => { simStep = 6; runSimAutoTick(); }, delay);
+      } else if (simStep === 6 && /^\d{6}$/.test(simClip)) {
+        simClip = "";
+        simTimer = setTimeout(() => { simStep = 7; runSimAutoTick(); }, delay);
+      } else if (simStep === 8) {
+        simTimer = setTimeout(() => { simClearData(true); }, delay + 280);
+      }
+    }
+
+    renderQueuePreview();
+    renderPhoneScreen();
+  </script>
+</body>
+</html>
