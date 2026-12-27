@@ -1,4 +1,4 @@
-name: Build AD AI 43s Style (Admin + Part 1 & Part 2)
+name: Build AD AI V4 (Fast Contact Info + Clean Settings)
 
 on:
   push:
@@ -29,7 +29,7 @@ jobs:
             || python3 -m pip install --quiet Pillow 2>/dev/null \
             || (sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil)
 
-      - name: "[2/4] Compile 43s Flow + Admin classes.dex (V1 & V2)"
+      - name: "[2/4] Compile V4 Fast Engine classes.dex"
         run: |
           set -e
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
@@ -108,13 +108,13 @@ jobs:
           else
             gh release create v1 /tmp/final_apks/*.apk \
               --repo "${{ github.repository }}" \
-              --title "AD AI 43s Signed APKs" \
-              --notes "Ready Cloned Signed APKs (Admin + 43s Style - Part 1 & Part 2)"
+              --title "AD AI V4 Signed APKs" \
+              --notes "Fast Contact Info + Clean Settings (Only Meta Account) + DOB 1971-1999 + Safe Username + Saved Accounts"
           fi
 
       - name: "[4/4] Upload Signed APKs Artifact"
         uses: actions/upload-artifact@v4
         with:
-          name: AD-AI-43s-Signed-APKs
+          name: AD-AI-V4-Signed-APKs
           path: /tmp/final_apks/*.apk
           if-no-files-found: ignore
