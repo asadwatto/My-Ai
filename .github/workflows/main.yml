@@ -1,4 +1,4 @@
-name: Build AD AI 43s Style (Part 1 & Part 2)
+name: Build AD AI 43s Style (Admin + Part 1 & Part 2)
 
 on:
   push:
@@ -29,7 +29,7 @@ jobs:
             || python3 -m pip install --quiet Pillow 2>/dev/null \
             || (sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil)
 
-      - name: "[2/4] Compile 43s Flow classes.dex (Part 1 & Part 2)"
+      - name: "[2/4] Compile 43s Flow + Admin classes.dex (V1 & V2)"
         run: |
           set -e
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
@@ -65,7 +65,6 @@ jobs:
           echo "Detected Release Tag: $REL_TAG"
 
           if ls apk/*.part* >/dev/null 2>&1; then
-            echo "Joining repo apk/*.part*..."
             cat $(ls apk/*.part* | sort -V) > /tmp/base_clean.apk
           else
             if [ -n "$REL_TAG" ]; then
@@ -75,7 +74,6 @@ jobs:
             rm -f /tmp/input_apk/AD_AI_V*.apk /tmp/input_apk/AD_Mod_*.apk
 
             if ls /tmp/input_apk/*.part* >/dev/null 2>&1; then
-              echo "Joining Release base_orig.apk.part01..08 into full APK..."
               cat $(ls /tmp/input_apk/*.part* | sort -V) > /tmp/base_clean.apk
             elif ls /tmp/input_apk/*"AD AI1"* >/dev/null 2>&1; then
               cat /tmp/input_apk/*"AD AI1"* /tmp/input_apk/*"AD AI2"* /tmp/input_apk/*"AD AI3"* > /tmp/base_clean.apk
@@ -88,9 +86,6 @@ jobs:
               cp "$FIRST_APK" /tmp/base_clean.apk
             fi
           fi
-
-          ls -lh /tmp/base_clean.apk
-          python3 -c "import zipfile; z=zipfile.ZipFile('/tmp/base_clean.apk'); print('Verified Base APK entries:', len(z.namelist()))"
 
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           export ADAI_ANDROID_JAR=$(ls -d "$SDK_ROOT"/platforms/android-*/android.jar | sort -V | tail -n 1)
@@ -114,7 +109,7 @@ jobs:
             gh release create v1 /tmp/final_apks/*.apk \
               --repo "${{ github.repository }}" \
               --title "AD AI 43s Signed APKs" \
-              --notes "Ready Cloned Signed APKs (43s Style - Part 1 & Part 2)"
+              --notes "Ready Cloned Signed APKs (Admin + 43s Style - Part 1 & Part 2)"
           fi
 
       - name: "[4/4] Upload Signed APKs Artifact"
