@@ -1,4 +1,4 @@
-name: Build AD AI V4 (Fast Contact Info + Clean Settings)
+name: Build AD AI V7 Complete Suite + AD_AI_Admin APK
 
 on:
   push:
@@ -9,10 +9,10 @@ permissions:
   contents: write
 
 jobs:
-  build-adai-apks:
+  build-v7-suite:
     runs-on: ubuntu-latest
     steps:
-      - name: "[1/3] Checkout & Setup JDK 17 + Pillow"
+      - name: "[1/4] Checkout & Setup JDK 17 + Pillow"
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
@@ -27,7 +27,7 @@ jobs:
             || python3 -m pip install --quiet Pillow 2>/dev/null \
             || (sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil)
 
-      - name: "[2/3] Compile V4 Fast Engine classes.dex"
+      - name: "[2/4] Compile V1, V2 & Gemini V7 Studio DEX Engines"
         run: |
           set -e
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
@@ -35,87 +35,97 @@ jobs:
           BUILD_TOOLS=$(ls -d "$SDK_ROOT"/build-tools/* | sort -V | tail -n 1)
           D8="$BUILD_TOOLS/d8"
 
-          mkdir -p out/V1_Clean_Fast out/V2_Ultra_Auto build_v1 build_v2
+          mkdir -p out/V1 out/V2 out/GEMINI b_v1 b_v2 b_gm
 
           javac -source 1.8 -target 1.8 -bootclasspath "$ANDROID_JAR" -classpath "$ANDROID_JAR" \
-            -d build_v1 \
-            src_common/com/ad/mod/AdInitProvider.java \
-            src_v1_clean/com/ad/mod/AdBootstrap.java \
-            src_v1_clean/com/ad/mod/AdCleanEngine.java \
-            src_v2_ultra/com/ad/mod/AdUltraEngine.java
-          "$D8" --lib "$ANDROID_JAR" --min-api 21 --output out/V1_Clean_Fast build_v1/com/ad/mod/*.class
+            -d b_v1 src_common/com/ad/mod/AdInitProvider.java src_v1_clean/com/ad/mod/AdBootstrap.java src_v1_clean/com/ad/mod/AdUltraEngine.java
+          "$D8" --lib "$ANDROID_JAR" --min-api 21 --output out/V1 b_v1/com/ad/mod/*.class
 
           javac -source 1.8 -target 1.8 -bootclasspath "$ANDROID_JAR" -classpath "$ANDROID_JAR" \
-            -d build_v2 \
-            src_common/com/ad/mod/AdInitProvider.java \
-            src_v2_ultra/com/ad/mod/AdBootstrap.java \
-            src_v2_ultra/com/ad/mod/AdUltraEngine.java
-          "$D8" --lib "$ANDROID_JAR" --min-api 21 --output out/V2_Ultra_Auto build_v2/com/ad/mod/*.class
+            -d b_v2 src_common/com/ad/mod/AdInitProvider.java src_v2_ultra/com/ad/mod/AdBootstrap.java src_v2_ultra/com/ad/mod/AdUltraEngine.java
+          "$D8" --lib "$ANDROID_JAR" --min-api 21 --output out/V2 b_v2/com/ad/mod/*.class
 
-      - name: "[3/3] Build Signed V4 APKs & Publish Fresh Release"
-        env:
-          GH_TOKEN: ${{ github.token }}
+          javac -source 1.8 -target 1.8 -bootclasspath "$ANDROID_JAR" -classpath "$ANDROID_JAR" \
+            -d b_gm src_common/com/ad/mod/AdInitProvider.java src_v3_gemini/com/ad/mod/AdBootstrap.java src_v3_gemini/com/ad/mod/AdUltraEngine.java
+          "$D8" --lib "$ANDROID_JAR" --min-api 21 --output out/GEMINI b_gm/com/ad/mod/*.class
+
+      - name: "[3/4] Build Standalone Signed AD_AI_Admin.apk (Pass: Asad1234@)"
         run: |
           set -e
-          mkdir -p /tmp/input_apk /tmp/final_apks
-
-          if ls apk/*.part* >/dev/null 2>&1; then
-            cat $(ls apk/*.part* | sort -V) > /tmp/base_clean.apk
-          else
-            for TAG in $(gh release list --repo "${{ github.repository }}" --limit 20 --json tagName -q '.[].tagName'); do
-              if [ "$TAG" = "v4-latest" ]; then
-                continue
-              fi
-              gh release download "$TAG" --repo "${{ github.repository }}" --pattern "*part*" --dir /tmp/input_apk --clobber 2>/dev/null || true
-              if ls /tmp/input_apk/*.part* >/dev/null 2>&1; then
-                echo "Found APK parts in release: $TAG"
-                break
-              fi
-              gh release download "$TAG" --repo "${{ github.repository }}" --pattern "*.apk" --dir /tmp/input_apk --clobber 2>/dev/null || true
-              rm -f /tmp/input_apk/AD_AI_*.apk /tmp/input_apk/AD_Mod_*.apk
-              if ls /tmp/input_apk/*.apk >/dev/null 2>&1; then
-                echo "Found Base APK in release: $TAG"
-                break
-              fi
-            done
-
-            if ls /tmp/input_apk/*.part* >/dev/null 2>&1; then
-              cat $(ls /tmp/input_apk/*.part* | sort -V) > /tmp/base_clean.apk
-            elif ls /tmp/input_apk/*"AD AI1"* >/dev/null 2>&1; then
-              cat /tmp/input_apk/*"AD AI1"* /tmp/input_apk/*"AD AI2"* /tmp/input_apk/*"AD AI3"* > /tmp/base_clean.apk
-            else
-              FIRST_APK=$(find /tmp/input_apk -maxdepth 1 -name "*.apk" | head -n 1 || true)
-              if [ -z "$FIRST_APK" ]; then
-                echo "ERROR: Base APK ya part01..part08 kisi bhi Release mein nahi mili!"
-                exit 1
-              fi
-              cp "$FIRST_APK" /tmp/base_clean.apk
-            fi
-          fi
-
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          export ADAI_ANDROID_JAR=$(ls -d "$SDK_ROOT"/platforms/android-*/android.jar | sort -V | tail -n 1)
+          ANDROID_JAR=$(ls -d "$SDK_ROOT"/platforms/android-*/android.jar | sort -V | tail -n 1)
           BUILD_TOOLS=$(ls -d "$SDK_ROOT"/build-tools/* | sort -V | tail -n 1)
+          AAPT2="$BUILD_TOOLS/aapt2"
+          D8="$BUILD_TOOLS/d8"
+          ZIPALIGN="$BUILD_TOOLS/zipalign"
+          APKSIGNER="$BUILD_TOOLS/apksigner"
+
+          mkdir -p /tmp/adm_build/cls /tmp/final_apks
 
           keytool -genkey -v -keystore /tmp/adai.keystore -storepass android \
             -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
             -dname "CN=ADAI, OU=Mobile, O=ADAI, L=City, S=State, C=PK"
 
+          "$AAPT2" compile --dir admin_app_src/res -o /tmp/adm_build/res.zip
+          "$AAPT2" link -I "$ANDROID_JAR" \
+            --manifest admin_app_src/AndroidManifest.xml \
+            -A admin_app_src/assets \
+            /tmp/adm_build/res.zip \
+            -o /tmp/adm_build/unaligned.apk
+
+          javac -source 1.8 -target 1.8 -bootclasspath "$ANDROID_JAR" -classpath "$ANDROID_JAR" \
+            -d /tmp/adm_build/cls admin_app_src/src/com/adaiapps/admin/MainActivity.java
+          "$D8" --lib "$ANDROID_JAR" --min-api 21 --output /tmp/adm_build /tmp/adm_build/cls/com/adaiapps/admin/*.class
+
+          (cd /tmp/adm_build && zip -0 unaligned.apk classes.dex)
+          "$ZIPALIGN" -f -p 4 /tmp/adm_build/unaligned.apk /tmp/adm_build/aligned.apk
+          "$APKSIGNER" sign --ks /tmp/adai.keystore --ks-pass pass:android --key-pass pass:android \
+            --out /tmp/final_apks/AD_AI_Admin.apk /tmp/adm_build/aligned.apk
+          cp Admin_Panel/AD_AI_Admin_Panel.html /tmp/final_apks/AD_AI_Admin_Panel.html
+
+      - name: "[4/4] Build 3 Cloned Signed AD AI APKs (With Verified Icons) & Publish v7-latest"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          mkdir -p /tmp/input_apk
+
+          for TAG in $(gh release list --repo "${{ github.repository }}" --limit 25 --json tagName -q '.[].tagName'); do
+            case "$TAG" in
+              v7-latest|v6-latest|v5-latest|v4-latest) continue ;;
+            esac
+            gh release download "$TAG" --repo "${{ github.repository }}" --pattern "*part*" --dir /tmp/input_apk --clobber 2>/dev/null || true
+            if ls /tmp/input_apk/*.part* >/dev/null 2>&1; then break; fi
+            gh release download "$TAG" --repo "${{ github.repository }}" --pattern "*.apk" --dir /tmp/input_apk --clobber 2>/dev/null || true
+            rm -f /tmp/input_apk/AD_AI_*.apk /tmp/input_apk/AD_Mod_*.apk
+            if ls /tmp/input_apk/*.apk >/dev/null 2>&1; then break; fi
+          done
+
+          if ls /tmp/input_apk/*.part* >/dev/null 2>&1; then
+            cat $(ls /tmp/input_apk/*.part* | sort -V) > /tmp/base_clean.apk
+          else
+            FIRST_APK=$(find /tmp/input_apk -maxdepth 1 -name "*.apk" | head -n 1 || true)
+            if [ -z "$FIRST_APK" ]; then echo "ERROR: Base APK (part01..part08) nahi mili!"; exit 1; fi
+            cp "$FIRST_APK" /tmp/base_clean.apk
+          fi
+
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          export ADAI_ANDROID_JAR=$(ls -d "$SDK_ROOT"/platforms/android-*/android.jar | sort -V | tail -n 1)
+          export ADAI_GEMINI_DEX="out/GEMINI/classes.dex"
+          BUILD_TOOLS=$(ls -d "$SDK_ROOT"/build-tools/* | sort -V | tail -n 1)
+
           python3 scripts/build_adai_apk.py \
             "/tmp/base_clean.apk" \
-            "out/V1_Clean_Fast/classes.dex" \
-            "out/V2_Ultra_Auto/classes.dex" \
+            "out/V1/classes.dex" \
+            "out/V2/classes.dex" \
             "/tmp/final_apks" \
             "$BUILD_TOOLS" \
             "/tmp/adai.keystore"
 
-          mv /tmp/final_apks/AD_AI_V2_Ultra_Cloned_Signed.apk "/tmp/final_apks/AD_AI_V4_Ultra_Auto_Build${GITHUB_RUN_NUMBER}_Signed.apk"
-          mv /tmp/final_apks/AD_AI_V1_Clean_Cloned_Signed.apk "/tmp/final_apks/AD_AI_V4_Clean_Build${GITHUB_RUN_NUMBER}_Signed.apk"
+          gh release delete v7-latest --repo "${{ github.repository }}" --yes 2>/dev/null || true
+          git push origin :refs/tags/v7-latest 2>/dev/null || true
 
-          gh release delete v4-latest --repo "${{ github.repository }}" --yes 2>/dev/null || true
-          git push origin :refs/tags/v4-latest 2>/dev/null || true
-
-          gh release create v4-latest /tmp/final_apks/*.apk \
+          gh release create v7-latest /tmp/final_apks/*.apk /tmp/final_apks/AD_AI_Admin_Panel.html \
             --repo "${{ github.repository }}" \
-            --title "AD AI V4 Latest (Build #${GITHUB_RUN_NUMBER})" \
-            --notes "Fresh V4 Signed APKs — Fast Contact Info, Clean Settings (Only Meta Account), DOB 1971-1999, Safe Username & Saved Accounts."
+            --title "AD AI V7 Complete Suite + AD_AI_Admin APK (Build #${GITHUB_RUN_NUMBER})" \
+            --notes "4 Signed APKs: AD_AI_Admin.apk (Pass: Asad1234@), AD_AI_V1, AD_AI_V2 & AD_AI_Gemini (Fixed Custom Icons, Live 🛠 UI Studio Customizer, Zoom -/+, Cyber Grid, Keys & Auto-Mail)."
