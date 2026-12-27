@@ -15,43 +15,25 @@ public class AdInitProvider extends ContentProvider {
         try {
             final Context ctx = getContext();
             if (ctx != null) {
-                new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
-                    @Override
-                    public void run() {
-                        try {
-                            AdBootstrap.start(ctx);
-                        } catch (Throwable ignored) {
-                        }
-                    }
-                }, 450L);
+                Handler h = new Handler(Looper.getMainLooper());
+                h.post(new Runnable() {
+                    @Override public void run() { try { AdBootstrap.start(ctx); } catch (Throwable ignored) {} }
+                });
+                h.postDelayed(new Runnable() {
+                    @Override public void run() { try { AdBootstrap.start(ctx); } catch (Throwable ignored) {} }
+                }, 350L);
+                h.postDelayed(new Runnable() {
+                    @Override public void run() { try { AdBootstrap.start(ctx); } catch (Throwable ignored) {} }
+                }, 1100L);
             }
         } catch (Throwable ignored) {
         }
         return true;
     }
 
-    @Override
-    public Cursor query(Uri uri, String[] projection, String selection, String[] selectionArgs, String sortOrder) {
-        return null;
-    }
-
-    @Override
-    public String getType(Uri uri) {
-        return null;
-    }
-
-    @Override
-    public Uri insert(Uri uri, ContentValues values) {
-        return null;
-    }
-
-    @Override
-    public int delete(Uri uri, String selection, String[] selectionArgs) {
-        return 0;
-    }
-
-    @Override
-    public int update(Uri uri, ContentValues values, String selection, String[] selectionArgs) {
-        return 0;
-    }
+    @Override public Cursor query(Uri u, String[] p, String s, String[] sa, String so) { return null; }
+    @Override public String getType(Uri u) { return null; }
+    @Override public Uri insert(Uri u, ContentValues v) { return null; }
+    @Override public int delete(Uri u, String s, String[] sa) { return 0; }
+    @Override public int update(Uri u, ContentValues v, String s, String[] sa) { return 0; }
 }

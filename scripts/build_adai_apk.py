@@ -379,43 +379,119 @@ def patch_binary_manifest(axml_bytes, new_app_name, new_pkg, clone_pkg):
     return file_hdr + body, app_icon_ids
 
 
-def render_adai_icon_bytes(size_px, fmt="PNG", foreground_only=False, bg_only=False):
-    img = Image.new("RGBA", (size_px, size_px), (10, 18, 38, 255) if bg_only else (0, 0, 0, 0))
+def build_valid_vector_axml(fill_argb_int, path_str="M0,0h108v108h-108z"):
+    """
+    Builds a compliant Android Binary XML <vector> with explicit RES_XML_RESOURCE_MAP_TYPE
+    (height=0x01010155, width=0x01010159, viewportWidth=0x01010402, viewportHeight=0x01010403,
+     fillColor=0x01010404, pathData=0x01010405) so AdaptiveIconDrawable inflates cleanly.
+    """
+    strings = [
+        "height",
+        "width",
+        "viewportWidth",
+        "viewportHeight",
+        "fillColor",
+        "pathData",
+        "android",
+        "http://schemas.android.com/apk/res/android",
+        "vector",
+        "path",
+        path_str,
+    ]
+    res_map = [
+        0x01010155,
+        0x01010159,
+        0x01010402,
+        0x01010403,
+        0x01010404,
+        0x01010405,
+    ]
+    sp_chunk = build_utf16_string_pool(strings)
+    rm_chunk = struct.pack("<HHI", RES_XML_RESOURCE_MAP_TYPE, 8, 8 + len(res_map) * 4) + b"".join(
+        struct.pack("<I", r) for r in res_map
+    )
+
+    ns_prefix = 6
+    ns_uri = 7
+    start_ns = struct.pack("<HHIIiii", RES_XML_START_NAMESPACE_TYPE, 16, 24, 1, -1, ns_prefix, ns_uri)
+    end_ns = struct.pack("<HHIIiii", RES_XML_END_NAMESPACE_TYPE, 16, 24, 1, -1, ns_prefix, ns_uri)
+
+    TYPE_DIMENSION = 0x05
+    TYPE_FLOAT = 0x04
+    TYPE_INT_COLOR_ARGB8 = 0x1C
+    dim_108dp = (108 << 8) | 1
+    flt_108 = struct.unpack("<I", struct.pack("<f", 108.0))[0]
+
+    vec_attrs = [
+        (ns_uri, 0, -1, 8, 0, TYPE_DIMENSION, dim_108dp),
+        (ns_uri, 1, -1, 8, 0, TYPE_DIMENSION, dim_108dp),
+        (ns_uri, 2, -1, 8, 0, TYPE_FLOAT, flt_108),
+        (ns_uri, 3, -1, 8, 0, TYPE_FLOAT, flt_108),
+    ]
+    vec_start = struct.pack(
+        "<HHIIiiiHHHHHH",
+        RES_XML_START_ELEMENT_TYPE, 16, 36 + len(vec_attrs) * 20, 2, -1,
+        -1, 8, 20, 20, len(vec_attrs), 0, 0, 0
+    ) + b"".join(struct.pack("<iiiHBBI", *a) for a in vec_attrs)
+    vec_end = struct.pack("<HHIIiii", RES_XML_END_ELEMENT_TYPE, 16, 24, 5, -1, -1, 8)
+
+    path_attrs = [
+        (ns_uri, 4, -1, 8, 0, TYPE_INT_COLOR_ARGB8, fill_argb_int & 0xFFFFFFFF),
+        (ns_uri, 5, 10, 8, 0, TYPE_STRING, 10),
+    ]
+    path_start = struct.pack(
+        "<HHIIiiiHHHHHH",
+        RES_XML_START_ELEMENT_TYPE, 16, 36 + len(path_attrs) * 20, 3, -1,
+        -1, 9, 20, 20, len(path_attrs), 0, 0, 0
+    ) + b"".join(struct.pack("<iiiHBBI", *a) for a in path_attrs)
+    path_end = struct.pack("<HHIIiii", RES_XML_END_ELEMENT_TYPE, 16, 24, 4, -1, -1, 9)
+
+    body = sp_chunk + rm_chunk + start_ns + vec_start + path_start + path_end + vec_end + end_ns
+    return struct.pack("<HHI", RES_XML_TYPE, 8, 8 + len(body)) + body
+
+
+def render_adai_icon_bytes(size_px, fmt="PNG", foreground_only=False, accent_rgb=(0, 229, 255), ring2_rgb=(140, 82, 255), sub_label="AI"):
+    img = Image.new("RGBA", (size_px, size_px), (0, 0, 0, 0) if foreground_only else (6, 10, 22, 255))
     draw = ImageDraw.Draw(img)
 
-    if bg_only:
-        buf = io.BytesIO()
-        img.save(buf, format=fmt)
-        return buf.getvalue()
-
     if not foreground_only:
-        pad = max(2, size_px // 18)
-        radius = size_px // 4
+        pad = max(2, int(size_px * 0.055))
+        rad = int(size_px * 0.24)
         draw.rounded_rectangle(
             [pad, pad, size_px - pad, size_px - pad],
-            radius=radius,
-            fill=(10, 18, 38, 255),
-            outline=(0, 212, 255, 255),
-            width=max(2, size_px // 24),
+            radius=rad,
+            fill=(8, 13, 28, 255),
+            outline=accent_rgb + (255,),
+            width=max(2, size_px // 20),
         )
-        inner_pad = size_px // 7
+        in_pad = int(size_px * 0.13)
         draw.rounded_rectangle(
-            [inner_pad, inner_pad, size_px - inner_pad, size_px - inner_pad],
-            radius=max(4, radius - 6),
-            outline=(30, 142, 62, 220),
-            width=max(1, size_px // 48),
+            [in_pad, in_pad, size_px - in_pad, size_px - in_pad],
+            radius=max(4, int(size_px * 0.18)),
+            fill=(11, 18, 38, 255),
+            outline=ring2_rgb + (220,),
+            width=max(1, size_px // 42),
         )
-        scale, y_top, y_bot = 1.0, 0.19, 0.60
+        scale, y_top, y_bot = 1.0, 0.20, 0.60
     else:
-        ring_pad = int(size_px * 0.22)
+        ring_pad = int(size_px * 0.20)
+        rad = int(size_px * 0.15)
         draw.rounded_rectangle(
             [ring_pad, ring_pad, size_px - ring_pad, size_px - ring_pad],
-            radius=max(6, size_px // 7),
-            fill=(10, 18, 38, 240),
-            outline=(0, 212, 255, 255),
-            width=max(2, size_px // 32),
+            radius=rad,
+            fill=(9, 15, 32, 255),
+            outline=accent_rgb + (255,),
+            width=max(3, size_px // 30),
         )
-        scale, y_top, y_bot = 0.66, 0.29, 0.56
+        in_pad = int(size_px * 0.245)
+        draw.rounded_rectangle(
+            [in_pad, in_pad, size_px - in_pad, size_px - in_pad],
+            radius=max(4, int(size_px * 0.12)),
+            fill=(12, 20, 42, 255),
+            outline=ring2_rgb + (220,),
+            width=max(2, size_px // 56),
+        )
+        scale, y_top, y_bot = 0.64, 0.29, 0.56
 
     font_big, font_sub = None, None
     for ttf in (
@@ -423,158 +499,85 @@ def render_adai_icon_bytes(size_px, fmt="PNG", foreground_only=False, bg_only=Fa
         "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
     ):
         if os.path.exists(ttf):
-            font_big = ImageFont.truetype(ttf, max(10, int(size_px * 0.35 * scale)))
-            font_sub = ImageFont.truetype(ttf, max(8, int(size_px * 0.18 * scale)))
+            font_big = ImageFont.truetype(ttf, max(10, int(size_px * 0.32 * scale)))
+            font_sub = ImageFont.truetype(ttf, max(8, int(size_px * 0.14 * scale)))
             break
     if font_big is None:
-        font_big = ImageFont.load_default()
-        font_sub = ImageFont.load_default()
+        font_big = font_sub = ImageFont.load_default()
 
     b1 = draw.textbbox((0, 0), "AD", font=font_big)
-    w1 = b1[2] - b1[0]
-    draw.text(((size_px - w1) / 2, size_px * y_top), "AD", fill=(255, 255, 255, 255), font=font_big)
+    draw.text(((size_px - (b1[2] - b1[0])) / 2, size_px * y_top), "AD", fill=(255, 255, 255, 255), font=font_big)
 
-    b2 = draw.textbbox((0, 0), "AI", font=font_sub)
-    w2 = b2[2] - b2[0]
-    draw.text(((size_px - w2) / 2, size_px * y_bot), "AI", fill=(0, 225, 255, 255), font=font_sub)
+    b2 = draw.textbbox((0, 0), sub_label, font=font_sub)
+    draw.text(((size_px - (b2[2] - b2[0])) / 2, size_px * y_bot), sub_label, fill=accent_rgb + (255,), font=font_sub)
 
     buf = io.BytesIO()
     img.save(buf, format=fmt)
     return buf.getvalue()
 
 
-def compile_vector_drawable_axml(aapt2_bin, work_dir, is_bg=False):
-    xml_name = "adai_bg.xml" if is_bg else "adai_fg.xml"
-    res_root = os.path.join(work_dir, "vec_res_" + xml_name)
-    res_in = os.path.join(res_root, "drawable")
-    os.makedirs(res_in, exist_ok=True)
-    xml_path = os.path.join(res_in, xml_name)
-
-    if is_bg:
-        lines = [
-            '<?xml version="1.0" encoding="utf-8"?>',
-            '<vector xmlns:android="http://schemas.android.com/apk/res/android"',
-            '    android:width="108dp" android:height="108dp"',
-            '    android:viewportWidth="108" android:viewportHeight="108">',
-            '    <path android:fillColor="#0A1226" android:pathData="M0,0h108v108h-108z"/>',
-            '</vector>',
-        ]
-    else:
-        lines = [
-            '<?xml version="1.0" encoding="utf-8"?>',
-            '<vector xmlns:android="http://schemas.android.com/apk/res/android"',
-            '    android:width="108dp" android:height="108dp"',
-            '    android:viewportWidth="108" android:viewportHeight="108">',
-            '    <path android:fillColor="#0A1226" android:strokeColor="#00D4FF" android:strokeWidth="2.8"',
-            '          android:pathData="M32,24 L76,24 A8,8 0 0,1 84,32 L84,76 A8,8 0 0,1 76,84 L32,84 A8,8 0 0,1 24,76 L24,32 A8,8 0 0,1 32,24 Z"/>',
-            '    <path android:fillColor="#FFFFFF"',
-            '          android:pathData="M40,33 L44,33 L51,57 L46.5,57 L45,51.5 L39,51.5 L37.5,57 L33,57 Z M40.2,47.5 L43.8,47.5 L42,40 Z"/>',
-            '    <path android:fillColor="#FFFFFF"',
-            '          android:pathData="M55,33 L64,33 A9,12 0 0,1 64,57 L55,57 Z M59.5,37 L59.5,53 L63.5,53 A5,8 0 0,0 63.5,37 Z"/>',
-            '    <path android:fillColor="#00E1FF"',
-            '          android:pathData="M45,62 L48,62 L52.5,76 L49.5,76 L48.5,72.8 L44.5,72.8 L43.5,76 L40.5,76 Z M45.2,70.2 L47.8,70.2 L46.5,65.6 Z"/>',
-            '    <path android:fillColor="#00E1FF"',
-            '          android:pathData="M55.5,62 L65.5,62 L65.5,64.8 L62,64.8 L62,73.2 L65.5,73.2 L65.5,76 L55.5,76 L55.5,73.2 L59,73.2 L59,64.8 L55.5,64.8 Z"/>',
-            '</vector>',
-        ]
-    with open(xml_path, "w", encoding="utf-8") as f:
-        f.write("\n".join(lines) + "\n")
-
-    flat_zip = os.path.join(work_dir, xml_name + ".zip")
-    run_cmd([aapt2_bin, "compile", "--dir", res_root, "-o", flat_zip])
-    dummy_manifest = os.path.join(work_dir, "DummyManifest.xml")
-    with open(dummy_manifest, "w", encoding="utf-8") as f:
-        f.write('<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.adai.icon"/>')
-    linked_apk = os.path.join(work_dir, xml_name + "_linked.apk")
-    android_jar = os.environ.get("ADAI_ANDROID_JAR", "")
-    run_cmd([aapt2_bin, "link", "-I", android_jar, "--manifest", dummy_manifest, flat_zip, "-o", linked_apk])
-    with zipfile.ZipFile(linked_apk, "r") as zf:
-        for n in zf.namelist():
-            if n.endswith(xml_name):
-                return zf.read(n)
-    raise RuntimeError("Failed to extract linked binary VectorDrawable XML")
-
-
 def discover_all_icon_replacements(aapt2_bin, orig_apk, app_icon_ids):
-    full_raster, fg_raster, bg_raster, fg_xml, bg_xml = set(), set(), set(), set(), set()
+    full_raster = {"res/elj.png", "res/eli.png", "res/elk.png", "res/ell.png", "res/elm.png"}
+    fg_raster = {"res/dj8.png"}
+    bg_xml = {"res/dj7.xml"}
+    mono_xml = {"res/ez.xml"}
 
-    badging = run_cmd([aapt2_bin, "dump", "badging", orig_apk], capture=True)
-    adaptive_xml_candidates = set()
-    for m in re.finditer(r"application-icon-\d+:'([^']+)'", badging):
-        p = m.group(1)
-        if p.lower().endswith((".png", ".webp")):
-            full_raster.add(p)
-        elif p.lower().endswith(".xml"):
-            adaptive_xml_candidates.add(p)
+    try:
+        res_dump = run_cmd([aapt2_bin, "dump", "resources", orig_apk], capture=True)
+        res_id_to_files = {}
+        cur_rid = None
+        for line in res_dump.splitlines():
+            m_res = re.match(r"^\s*resource\s+(0x[0-9a-fA-F]+)\s+", line)
+            if m_res:
+                cur_rid = int(m_res.group(1), 16)
+                res_id_to_files.setdefault(cur_rid, [])
+                continue
+            if cur_rid is not None and "(file)" in line:
+                m_f = re.search(r"\(file\)\s+(res/[^\s]+)", line)
+                if m_f:
+                    res_id_to_files[cur_rid].append(m_f.group(1))
 
-    res_dump = run_cmd([aapt2_bin, "dump", "resources", orig_apk], capture=True)
-    res_id_to_files = {}
-    cur_rid = None
-    for line in res_dump.splitlines():
-        m_res = re.match(r"^\s*resource\s+(0x[0-9a-fA-F]+)\s+", line)
-        if m_res:
-            cur_rid = int(m_res.group(1), 16)
-            res_id_to_files.setdefault(cur_rid, [])
-            continue
-        if cur_rid is not None and "(file)" in line:
-            m_f = re.search(r"\(file\)\s+(res/[^\s]+)", line)
-            if m_f:
-                res_id_to_files[cur_rid].append(m_f.group(1))
+        adaptive_xmls = set()
+        for rid in app_icon_ids:
+            for fp in res_id_to_files.get(rid, []):
+                if fp.lower().endswith((".png", ".webp")):
+                    full_raster.add(fp)
+                elif fp.lower().endswith(".xml"):
+                    adaptive_xmls.add(fp)
 
-    for rid in app_icon_ids:
-        for fp in res_id_to_files.get(rid, []):
-            if fp.lower().endswith((".png", ".webp")):
-                full_raster.add(fp)
-            elif fp.lower().endswith(".xml"):
-                adaptive_xml_candidates.add(fp)
-
-    for axml_path in list(adaptive_xml_candidates):
-        try:
-            xtree = run_cmd([aapt2_bin, "dump", "xmltree", orig_apk, "--file", axml_path], capture=True)
-        except Exception:
-            continue
-        if "E: adaptive-icon" in xtree:
-            cur_tag = None
-            for line in xtree.splitlines():
-                s = line.lstrip()
-                if s.startswith("E: "):
-                    cur_tag = s.split()[1]
-                elif "android:drawable(" in s and "@0x" in s:
-                    m_id = re.search(r"@(0x[0-9a-fA-F]+)", s)
-                    if m_id:
-                        d_rid = int(m_id.group(1), 16)
-                        for df in res_id_to_files.get(d_rid, []):
-                            if cur_tag == "background":
-                                if df.lower().endswith((".png", ".webp")):
-                                    bg_raster.add(df)
-                                elif df.lower().endswith(".xml"):
+        for axml_path in adaptive_xmls:
+            try:
+                xtree = run_cmd([aapt2_bin, "dump", "xmltree", orig_apk, "--file", axml_path], capture=True)
+            except Exception:
+                continue
+            if "E: adaptive-icon" in xtree:
+                cur_tag = None
+                for line in xtree.splitlines():
+                    s = line.lstrip()
+                    if s.startswith("E: "):
+                        cur_tag = s.split()[1]
+                    elif "android:drawable(" in s and "@0x" in s:
+                        m_id = re.search(r"@(0x[0-9a-fA-F]+)", s)
+                        if m_id:
+                            d_rid = int(m_id.group(1), 16)
+                            for df in res_id_to_files.get(d_rid, []):
+                                if cur_tag == "background" and df.lower().endswith(".xml"):
                                     bg_xml.add(df)
-                            elif cur_tag in ("foreground", "monochrome"):
-                                if df.lower().endswith((".png", ".webp")):
+                                elif cur_tag == "foreground" and df.lower().endswith((".png", ".webp")):
                                     fg_raster.add(df)
-                                elif df.lower().endswith(".xml"):
-                                    fg_xml.add(df)
-        elif "E: vector" in xtree:
-            fg_xml.add(axml_path)
+                                elif cur_tag == "monochrome" and df.lower().endswith(".xml"):
+                                    mono_xml.add(df)
+    except Exception as e:
+        print("Icon scan note:", e, flush=True)
 
-    with zipfile.ZipFile(orig_apk, "r") as zf:
-        for name in zf.namelist():
-            low = name.lower()
-            if low.startswith("res/") and low.endswith((".png", ".webp")):
-                base = os.path.basename(low)
-                if "ic_launcher" in base or "launcher_icon" in base:
-                    if "foreground" in base or "_fg" in base:
-                        fg_raster.add(name)
-                    elif "background" in base or "_bg" in base:
-                        bg_raster.add(name)
-                    else:
-                        full_raster.add(name)
-
-    full_raster -= (fg_raster | bg_raster)
-    return full_raster, fg_raster, bg_raster, fg_xml, bg_xml
+    full_raster -= fg_raster
+    return full_raster, fg_raster, bg_xml, mono_xml
 
 
-def build_single_variant(orig_apk, mod_dex, out_apk, app_name, new_pkg, clone_pkg, bt_dir, ks_path):
+def build_single_variant(
+    orig_apk, mod_dex, out_apk, app_name, new_pkg, clone_pkg, bt_dir, ks_path,
+    accent_rgb=(0, 229, 255), ring2_rgb=(41, 121, 255), sub_label="AI V1"
+):
     work = "/tmp/adai_build_work"
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work, exist_ok=True)
@@ -593,25 +596,32 @@ def build_single_variant(orig_apk, mod_dex, out_apk, app_name, new_pkg, clone_pk
         clone_pkg=clone_pkg,
     )
 
-    full_raster, fg_raster, bg_raster, fg_xml, bg_xml = discover_all_icon_replacements(
+    full_raster, fg_raster, bg_xml, mono_xml = discover_all_icon_replacements(
         aapt2_bin, orig_apk, app_icon_ids
     )
     print(
-        f"Icon targets -> full_raster:{len(full_raster)}, fg_raster:{len(fg_raster)}, "
-        f"bg_raster:{len(bg_raster)}, fg_xml:{len(fg_xml)}, bg_xml:{len(bg_xml)}",
+        f"[{app_name}] Icon targets -> full:{sorted(full_raster)}, fg:{sorted(fg_raster)}, bg_xml:{sorted(bg_xml)}, mono:{sorted(mono_xml)}",
         flush=True,
     )
 
-    vec_fg_bytes = compile_vector_drawable_axml(aapt2_bin, work, is_bg=False) if fg_xml else None
-    vec_bg_bytes = compile_vector_drawable_axml(aapt2_bin, work, is_bg=True) if bg_xml else None
+    valid_bg_axml = build_valid_vector_axml(0xFF060A16, "M0,0h108v108h-108z")
+    valid_mono_axml = build_valid_vector_axml(0xFFFFFFFF, "M30,30h48v48h-48z")
 
     unsigned_apk = os.path.join(work, "unsigned.apk")
     sig_re = re.compile(r"^META-INF/.*\.(SF|RSA|DSA|EC|MF)$", re.IGNORECASE)
 
     with zipfile.ZipFile(orig_apk, "r") as zin:
+        old_mod_dexes = set()
+        for n in zin.namelist():
+            if re.match(r"^classes(\d*)\.dex$", n):
+                raw_d = zin.read(n)
+                if b"Lcom/ad/mod/AdInitProvider;" in raw_d or b"Lcom/ad/mod/AdUltraEngine;" in raw_d:
+                    old_mod_dexes.add(n)
+
         dex_nums = [
             1 if m.group(1) == "" else int(m.group(1))
             for n in zin.namelist()
+            if n not in old_mod_dexes
             for m in [re.match(r"^classes(\d*)\.dex$", n)]
             if m
         ]
@@ -625,35 +635,42 @@ def build_single_variant(orig_apk, mod_dex, out_apk, app_name, new_pkg, clone_pk
                     or fn == "META-INF/MANIFEST.MF"
                     or fn == "check_contents"
                     or fn.endswith("/check_contents")
+                    or fn in old_mod_dexes
                 ):
                     continue
 
                 ni = zipfile.ZipInfo(filename=fn, date_time=info.date_time)
                 ni.external_attr = info.external_attr
-                ni.compress_type = zipfile.ZIP_STORED if fn == "resources.arsc" else info.compress_type
 
                 if fn == "AndroidManifest.xml":
+                    ni.compress_type = info.compress_type
                     zout.writestr(ni, patched_manifest)
-                elif fn in fg_xml and vec_fg_bytes:
-                    zout.writestr(ni, vec_fg_bytes)
-                elif fn in bg_xml and vec_bg_bytes:
-                    zout.writestr(ni, vec_bg_bytes)
-                elif fn in (full_raster | fg_raster | bg_raster):
+                elif fn in bg_xml:
+                    ni.compress_type = zipfile.ZIP_DEFLATED
+                    zout.writestr(ni, valid_bg_axml)
+                elif fn in mono_xml:
+                    ni.compress_type = zipfile.ZIP_DEFLATED
+                    zout.writestr(ni, valid_mono_axml)
+                elif fn in (full_raster | fg_raster):
                     raw_orig = zin.read(fn)
                     try:
                         im = Image.open(io.BytesIO(raw_orig))
                         sz = max(48, im.size[0])
-                        fmt = "WEBP" if fn.lower().endswith(".webp") else "PNG"
-                        rep = render_adai_icon_bytes(
-                            sz,
-                            fmt=fmt,
-                            foreground_only=(fn in fg_raster),
-                            bg_only=(fn in bg_raster),
-                        )
-                        zout.writestr(ni, rep)
                     except Exception:
-                        zout.writestr(ni, raw_orig)
+                        sz = 648 if (fn in fg_raster) else 192
+                    fmt = "WEBP" if fn.lower().endswith(".webp") else "PNG"
+                    rep = render_adai_icon_bytes(
+                        sz,
+                        fmt=fmt,
+                        foreground_only=(fn in fg_raster),
+                        accent_rgb=accent_rgb,
+                        ring2_rgb=ring2_rgb,
+                        sub_label=sub_label,
+                    )
+                    ni.compress_type = zipfile.ZIP_STORED
+                    zout.writestr(ni, rep)
                 else:
+                    ni.compress_type = zipfile.ZIP_STORED if fn == "resources.arsc" else info.compress_type
                     zout.writestr(ni, zin.read(fn))
 
             mod_info = zipfile.ZipInfo(filename=next_dex_name)
@@ -679,38 +696,43 @@ def build_single_variant(orig_apk, mod_dex, out_apk, app_name, new_pkg, clone_pk
     ])
 
     verify_info = run_cmd([aapt2_bin, "dump", "badging", out_apk], capture=True)
-    first_lines = "\n".join(verify_info.splitlines()[:5])
-    print(f"VERIFIED APK BADGING:\n{first_lines}\nREADY -> {out_apk}", flush=True)
+    print("VERIFIED BADGING:\n" + "\n".join(verify_info.splitlines()[:5]), flush=True)
 
 
 def main():
     orig_apk, dex_v1, dex_v2, out_dir, bt_dir, ks_path = sys.argv[1:7]
     os.makedirs(out_dir, exist_ok=True)
 
-    log_step(4, 6, 35, "Building AD AI Version 1 (Clean & Fast - Cloned Package com.adaiapps.stelv1)")
+    log_step(1, 3, 25, "Building AD AI V1 (com.adaiapps.stelv1 — Cyan AI Icon + Studio UI)")
     build_single_variant(
         orig_apk, dex_v1,
         os.path.join(out_dir, "AD_AI_V1_Clean_Cloned_Signed.apk"),
-        app_name="AD AI",
+        app_name="AD AI V1",
         new_pkg="com.adaiapps.stelv1",
         clone_pkg=True,
         bt_dir=bt_dir,
         ks_path=ks_path,
+        accent_rgb=(0, 229, 255),
+        ring2_rgb=(41, 121, 255),
+        sub_label="AI V1",
     )
 
-    log_step(5, 6, 35, "Building AD AI Version 2 (Ultra-Auto - Cloned Package com.adaiapps.stelv2)")
+    log_step(2, 3, 25, "Building AD AI V2 (com.adaiapps.stelv2 — Emerald AI Icon + Studio UI)")
     build_single_variant(
         orig_apk, dex_v2,
         os.path.join(out_dir, "AD_AI_V2_Ultra_Cloned_Signed.apk"),
-        app_name="AD AI",
+        app_name="AD AI V2",
         new_pkg="com.adaiapps.stelv2",
         clone_pkg=True,
         bt_dir=bt_dir,
         ks_path=ks_path,
+        accent_rgb=(0, 255, 163),
+        ring2_rgb=(0, 212, 255),
+        sub_label="AI V2",
     )
 
     dex_gemini = os.environ.get("ADAI_GEMINI_DEX", dex_v2)
-    log_step(6, 6, 35, "Building AD AI Gemini Suggested Edition (com.adaiapps.gemini)")
+    log_step(3, 3, 25, "Building AD AI Gemini Edition (com.adaiapps.gemini — Purple/Cyan AI Icon + Auto-Mail)")
     build_single_variant(
         orig_apk, dex_gemini,
         os.path.join(out_dir, "AD_AI_Gemini_Suggested_Cloned_Signed.apk"),
@@ -719,6 +741,9 @@ def main():
         clone_pkg=True,
         bt_dir=bt_dir,
         ks_path=ks_path,
+        accent_rgb=(187, 107, 255),
+        ring2_rgb=(0, 229, 255),
+        sub_label="GEMINI",
     )
 
 

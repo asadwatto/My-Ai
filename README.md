@@ -1,13 +1,15 @@
-# AD AI V4 — Fast Contact Info & Clean Settings
+# AD AI V7 Complete Suite + Standalone AD_AI_Admin.apk
 
-## Kya Kya Naya Hai:
-1. **Settings Clean (Sirf Meta Account):** Settings open hote hi baqi sare extra options (`App appearance`, `Voice`, `Data & privacy`, `Help`, `Log out`, etc.) aur extra descriptive texts hide ho jate hain — sirf **`Meta Account` / `Accounts Centre`** nazar aata hai.
-2. **Ultra-Fast Contact Info & Real Touch Taps (`MotionEvent`):** Har screen par `120-150ms` fast loop + real screen tap dispatch kiya gaya hai taake `Next`, `Confirm`, `Continue`, aur `Delete` foran click hon.
-3. **DOB Strictly `1971` se `1999`:** Saal kabhi `2000` ya us se upar nahi jayega.
-4. **Safe Username Page:** Original username ko chhere baghair seedha `Confirm` dabta hai; sirf `already taken` aane par upar wale Username box mein clean lowercase+numbers (bina space ke) bharta hai.
-5. **Saved Accounts + Mail Studio API Key Ready:** Top-left `#N` button par tap kar ke saved accounts (`email | pass | dob`) dekh/copy kar sakte hain aur agle update ke liye `Mail Studio API Key` field bhi ready hai.
+## Is V7 Package Mein Kya-Kya Hai:
+1. **4 Signed Android APKs (Zero Quota Fresh Release `v7-latest`):**
+   - `AD_AI_Admin.apk` (`com.adaiapps.admin` — Master Password: `Asad1234@`, Saved Meta Accounts Vault, Single/Bulk `Asad-XXXX` License Keys, HWID Block/Kick, Built-in Ruby/Baba/Emerald Mail Studio & Live UI Config Sync).
+   - `AD_AI_V1_Clean_Cloned_Signed.apk` (`com.adaiapps.stelv1` — Cyan AI Icon + Cyber-OLED Zoom UI).
+   - `AD_AI_V2_Ultra_Cloned_Signed.apk` (`com.adaiapps.stelv2` — Emerald AI Icon + Fast 43s Engine).
+   - `AD_AI_Gemini_Suggested_Cloned_Signed.apk` (`com.adaiapps.gemini` — Purple/Cyan AI Icon + Built-in Ruby/Baba/Emerald Auto-Mail & Auto-OTP Mode).
+2. **100% Fixed Custom Launcher Icons:** Binary AXML `<vector>` resource-map fix (`0x01010155..0x01010405`) + 648x648 adaptive foreground PNGs so Android robot icon never appears.
+3. **Live In-App UI Studio Customizer (`🛠` Button):** Move screen (`▲ ▼ ◄ ►`), Live Zoom-Back (`−` / `+`, default `82%` lifting `Continue`/`Confirm`/`Next` upward), Custom Hide Text rules, and `📋 Export Code` JSON.
 
-## GitHub `My-Ai` Mein Kaise Update Karein:
+## Upload Kaise Karein:
 1. Is ZIP ko Extract karein.
-2. Apni `My-Ai` Repo mein saare folders (`.github`, `scripts`, `src_common`, `src_v1_clean`, `src_v2_ultra`) Drag & Drop kar ke **Commit changes** daba dein.
-3. ~2 minute mein aapki **`Releases -> AD`** ke andar nayi Signed APKs aa jayengi!
+2. Apni `My-Ai` GitHub repository mein saare folders (`.github`, `admin_app_src`, `Admin_Panel`, `Logos`, `scripts`, `src_common`, `src_v1_clean`, `src_v2_ultra`, `src_v3_gemini`) Drag & Drop kar ke **Commit changes** daba dein.
+3. ~2 minute mein `Releases -> v7-latest` mein chaaron Signed APKs tayyar milengi!
