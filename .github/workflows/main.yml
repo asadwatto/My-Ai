@@ -1,4 +1,4 @@
-name: Build AD AI V12 Suite (From Base-Apk mya.apk + Windows PC .EXE)
+name: Build AD AI V10 Complete Suite (5 Signed APKs incl. Direct NoClone + Windows PC .EXE)
 
 on:
   push:
@@ -10,71 +10,83 @@ permissions:
   actions: write
 
 jobs:
-  prepare-v12-release:
+  prepare-v10-release:
     runs-on: ubuntu-latest
     outputs:
       release_tag: ${{ steps.prep.outputs.release_tag }}
     steps:
-      - name: Clean Artifact Quota & Create Fresh v12-latest Release
+      - name: Purge Old Artifact Quota & Create Fresh v10-latest Release
         id: prep
-        shell: python
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           RUN_NO: ${{ github.run_number }}
         run: |
-          import json, os, subprocess, urllib.request
-
+          set -e
+          python3 - << 'EOF'
+          import json, os, urllib.request
           tok = os.environ.get("GH_TOKEN", "")
           repo = os.environ.get("REPO", "")
-          run_no = os.environ.get("RUN_NO", "1")
           hdrs = {"Authorization": f"Bearer {tok}", "Accept": "application/vnd.github+json"}
           try:
               req = urllib.request.Request(f"https://api.github.com/repos/{repo}/actions/artifacts?per_page=100", headers=hdrs)
               with urllib.request.urlopen(req, timeout=15) as r:
-                  for a in json.loads(r.read().decode("utf-8", "replace")).get("artifacts", []):
+                  arts = json.loads(r.read().decode("utf-8", "replace")).get("artifacts", [])
+                  for a in arts:
                       aid = a.get("id")
                       if aid:
                           dreq = urllib.request.Request(f"https://api.github.com/repos/{repo}/actions/artifacts/{aid}", headers=hdrs, method="DELETE")
-                          try:
-                              urllib.request.urlopen(dreq, timeout=10)
-                          except Exception:
-                              pass
-          except Exception:
-              pass
+                          try: urllib.request.urlopen(dreq, timeout=10)
+                          except Exception: pass
+          except Exception as e:
+              print("Artifact cleanup note:", e)
+          EOF
 
-          tag = "v12-latest"
-          subprocess.run(["gh", "release", "delete", tag, "--repo", repo, "--yes"], check=False)
-          subprocess.run(["git", "push", "origin", f":refs/tags/{tag}"], check=False)
+          TAG="v10-latest"
+          gh release delete "$TAG" --repo "$REPO" --yes 2>/dev/null || true
+          git ls-remote --exit-code --tags origin "$TAG" >/dev/null 2>&1 && git push origin ":refs/tags/$TAG" 2>/dev/null || true
 
-          notes = (
-              "### AD AI V12 (Built Directly from Verified Working `Base-Apk / mya.apk`)\n"
-              "- `AD_AI_Admin.apk` (Pass: `Asad1234@`)\n"
-              "- `AD_AI_V1_Clean_Cloned_Signed.apk` (`com.adaiapps.stelv1`)\n"
-              "- `AD_AI_V2_Ultra_Cloned_Signed.apk` (`com.adaiapps.stelv2`)\n"
-              "- `AD_AI_Gemini_Suggested_Cloned_Signed.apk` (`com.adaiapps.gemini`)\n"
-              "- `AD_AI_Direct_NoClone_Signed.apk` (Same package as `mya.apk`)\n"
-              "- `AD_AI_Studio_PC.exe` & `AD_AI_Windows_PC_EXE_V12.zip`"
-          )
-          subprocess.run([
-              "gh", "release", "create", tag,
-              "--repo", repo,
-              "--title", f"AD AI V12 Complete Suite — Working mya.apk Base + PC .EXE (Build #{run_no})",
-              "--notes", notes
-          ], check=True)
+          gh release create "$TAG" \
+            --repo "$REPO" \
+            --title "AD AI V10 Complete Suite — Direct NoClone + 4 Signed APKs + PC .EXE (Build #${RUN_NO})" \
+            --notes "### AD AI V10 Zero-Misclick & Built-In Auto-Mail Release
+          - **Direct Merged 3-Part Signed APK**: \`AD_AI_Direct_NoClone_Signed.apk\` (Plus 3 split parts)
+          - **4 Signed Cloned & Admin APKs**: \`AD_AI_Admin.apk\` (Pass: \`Asad1234@\`), \`AD_AI_V1_Clean_Cloned_Signed.apk\`, \`AD_AI_V2_Ultra_Cloned_Signed.apk\`, \`AD_AI_Gemini_Suggested_Cloned_Signed.apk\`
+          - **Windows Standalone Desktop EXE**: \`AD_AI_Studio_PC.exe\` & \`AD_AI_Windows_PC_EXE_V10.zip\`"
 
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-              out.write(f"release_tag={tag}\n")
+          echo "release_tag=$TAG" >> "$GITHUB_OUTPUT"
 
   build-android-apks:
-    needs: [prepare-v12-release]
+    needs: [prepare-v10-release]
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      RELEASE_TAG: ${{ needs.prepare-v12-release.outputs.release_tag }}
-      REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ needs.prepare-v10-release.outputs.release_tag }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Auto-Extract Highest Version AD AI Bundle ZIP
+        run: |
+          python3 - << 'EOF'
+          import os, re, glob, zipfile
+
+          def ver_key(fn):
+              m = re.search(r'[vV](\d+)', fn)
+              return (int(m.group(1)) if m else 0, os.path.getmtime(fn))
+
+          zips = sorted(glob.glob("*.zip"), key=ver_key, reverse=True)
+          for zp in zips:
+              try:
+                  with zipfile.ZipFile(zp, "r") as zf:
+                      if any("src_common/com/ad/mod/AdInitProvider.java" in n for n in zf.namelist()):
+                          print("Auto-extracting newest AD AI bundle:", zp)
+                          zf.extractall(".")
+                          break
+              except Exception:
+                  pass
+          if not os.path.exists("src_common/com/ad/mod/AdInitProvider.java"):
+              raise SystemExit("ERROR: AD_AI_V10_SINGLE_UPLOAD_BUNDLE.zip repo mein upload karein!")
+          EOF
 
       - uses: actions/setup-java@v4
         with:
@@ -87,119 +99,7 @@ jobs:
             || python3 -m pip install --quiet Pillow 2>/dev/null \
             || (sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil)
 
-      - name: Extract Bundle & Patch Builder Specifically for Working mya.apk
-        shell: python
-        run: |
-          import os, glob, zipfile
-
-          for zp in sorted(glob.glob("*.zip"), reverse=True):
-              try:
-                  with zipfile.ZipFile(zp, "r") as zf:
-                      if any("src_common/com/ad/mod/AdInitProvider.java" in n for n in zf.namelist()):
-                          print("Extracting source bundle:", zp)
-                          zf.extractall(".")
-                          break
-              except Exception:
-                  pass
-
-          if not os.path.exists("scripts/build_adai_apk.py"):
-              raise SystemExit("ERROR: Repo mein AD_AI_V9_SINGLE_UPLOAD_BUNDLE.zip maujood nahi hai!")
-
-          safe_provider_lines = [
-              "package com.ad.mod;",
-              "import android.content.ContentProvider;",
-              "import android.content.ContentValues;",
-              "import android.content.Context;",
-              "import android.database.Cursor;",
-              "import android.net.Uri;",
-              "import android.os.Handler;",
-              "import android.os.Looper;",
-              "public class AdInitProvider extends ContentProvider {",
-              "    private static boolean scheduled = false;",
-              "    @Override",
-              "    public boolean onCreate() {",
-              "        try {",
-              "            final Context ctx = getContext();",
-              "            if (ctx != null && !scheduled) {",
-              "                scheduled = true;",
-              "                final Handler h = new Handler(Looper.getMainLooper());",
-              "                final Runnable r = new Runnable() {",
-              "                    int tries = 0;",
-              "                    @Override",
-              "                    public void run() {",
-              "                        try { AdBootstrap.start(ctx); } catch (Throwable ignored) {}",
-              "                        tries++;",
-              "                        if (tries < 35) h.postDelayed(this, 1100L);",
-              "                    }",
-              "                };",
-              "                h.postDelayed(r, 2000L);",
-              "            }",
-              "        } catch (Throwable ignored) {}",
-              "        return true;",
-              "    }",
-              "    @Override public Cursor query(Uri u, String[] p, String s, String[] sa, String so) { return null; }",
-              "    @Override public String getType(Uri u) { return null; }",
-              "    @Override public Uri insert(Uri u, ContentValues v) { return null; }",
-              "    @Override public int delete(Uri u, String s, String[] sa) { return 0; }",
-              "    @Override public int update(Uri u, ContentValues v, String s, String[] sa) { return 0; }",
-              "}"
-          ]
-          with open("src_common/com/ad/mod/AdInitProvider.java", "w", encoding="utf-8") as f:
-              f.write("\n".join(safe_provider_lines) + "\n")
-
-          with open("scripts/build_adai_apk.py", "r", encoding="utf-8") as f:
-              bpy = f.read()
-
-          bpy = bpy.replace("ATTR_PROCESS = 0x01010011", "ATTR_PROCESS = 0x7FFF9999")
-
-          bpy = bpy.replace(
-              'if clone_pkg and el_name == "manifest" and attr_rid == ATTR_SHARED_USER_ID:',
-              'if (clone_pkg and el_name == "manifest" and attr_rid == ATTR_SHARED_USER_ID) or attr_rid in (0x01010591, 0x0101064e, 0x0101064f):'
-          )
-
-          bpy = bpy.replace(
-              "target_pkg = new_pkg if clone_pkg else JAVA_BASE_PKG",
-              "target_pkg = new_pkg if clone_pkg else detected_pkg"
-          )
-
-          old_align_lines = [
-              '    aligned_apk = os.path.join(work, "aligned.apk")',
-              '    align_res = subprocess.run([zipalign_bin, "-P", "16", "-f", "4", unsigned_apk, aligned_apk])',
-              '    if align_res.returncode != 0:',
-              '        run_cmd([zipalign_bin, "-f", "-p", "4", unsigned_apk, aligned_apk])',
-          ]
-          new_align_lines = [
-              '    aligned_apk = os.path.join(work, "aligned.apk")',
-              '    run_cmd([zipalign_bin, "-f", "-p", "4", unsigned_apk, aligned_apk])',
-          ]
-          old_align_str = "\n".join(old_align_lines)
-          new_align_str = "\n".join(new_align_lines)
-          if old_align_str in bpy:
-              bpy = bpy.replace(old_align_str, new_align_str, 1)
-
-          extra_direct_lines = [
-              '    log_step(4, 4, 25, "Building AD AI Direct No-Clone (Exact mya.apk Package + V12 Auto Engine)")',
-              '    build_single_variant(',
-              '        orig_apk, dex_gemini,',
-              '        os.path.join(out_dir, "AD_AI_Direct_NoClone_Signed.apk"),',
-              '        app_name="AD AI Pro",',
-              '        new_pkg="com.facebook.stella",',
-              '        clone_pkg=False,',
-              '        bt_dir=bt_dir,',
-              '        ks_path=ks_path,',
-              '        accent_rgb=(0, 229, 255),',
-              '        ring2_rgb=(187, 107, 255),',
-              '        sub_label="PRO",',
-              '    )',
-          ]
-          extra_direct_str = "\n".join(extra_direct_lines) + "\n"
-          bpy = bpy.replace('if __name__ == "__main__":', extra_direct_str + '\nif __name__ == "__main__":', 1)
-
-          with open("scripts/build_adai_apk.py", "w", encoding="utf-8") as f:
-              f.write(bpy)
-          print("Patched build_adai_apk.py for V12 successfully!")
-
-      - name: Compile V12 DEX Engines & Build Signed AD_AI_Admin.apk
+      - name: Compile V10 DEX Engines & Build Signed AD_AI_Admin.apk
         run: |
           set -e
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
@@ -245,72 +145,127 @@ jobs:
             --out /tmp/final_apks/AD_AI_Admin.apk /tmp/adm_build/aligned.apk
           cp Admin_Panel/AD_AI_Admin_Panel.html /tmp/final_apks/AD_AI_Admin_Panel.html
 
-      - name: Download Working mya.apk strictly from Base-Apk Release & Build APKs
-        shell: python
+      - name: Assemble 3-Part Base APK, Build All V10 Signed APKs & Upload to Release
         run: |
-          import os, glob, shutil, zipfile, subprocess
+          set -e
+          python3 - << 'EOF'
+          import os, re, shutil, zipfile, subprocess
 
-          repo = os.environ["REPO"]
-          rel_tag = os.environ["RELEASE_TAG"]
-          in_dir = "/tmp/base_apk_only"
+          repo = "${{ github.repository }}"
+          in_dir = "/tmp/input_apk"
           out_base = "/tmp/base_clean.apk"
           os.makedirs(in_dir, exist_ok=True)
 
-          for btag in ("Base-Apk", "base-apk"):
-              r = subprocess.run(["gh", "release", "download", btag, "--repo", repo, "--dir", in_dir, "--clobber"], capture_output=True, text=True)
-              if r.returncode == 0 and glob.glob(os.path.join(in_dir, "*")):
-                  print(f"Downloaded working base assets from release tag: {btag}")
-                  break
+          def try_assemble_from_dir(d):
+              if not os.path.isdir(d):
+                  return False
+              entries = [os.path.join(d, f) for f in os.listdir(d) if os.path.isfile(os.path.join(d, f))]
+              # Support hidden `.part1...` AND `part1...` files!
+              parts = sorted(
+                  [p for p in entries if "part" in os.path.basename(p).lower() and not p.lower().endswith(".zip")],
+                  key=lambda x: [int(c) if c.isdigit() else c.lower() for c in re.split(r'(\d+)', os.path.basename(x))]
+              )
+              if len(parts) >= 2:
+                  print("Joining split parts:", [os.path.basename(x) for x in parts])
+                  with open(out_base, "wb") as out_f:
+                      for p in parts:
+                          with open(p, "rb") as pf:
+                              shutil.copyfileobj(pf, out_f)
+                  if os.path.getsize(out_base) > 30_000_000 and zipfile.is_zipfile(out_base):
+                      return True
 
-          if not glob.glob(os.path.join(in_dir, "*")):
-              tags = subprocess.check_output(
+              apks = sorted(
+                  [a for a in entries if a.lower().endswith(".apk") and os.path.getsize(a) > 40_000_000 and "admin" not in os.path.basename(a).lower() and "part" not in os.path.basename(a).lower()],
+                  key=lambda x: os.path.getsize(x),
+                  reverse=True,
+              )
+              if apks and zipfile.is_zipfile(apks[0]):
+                  print("Using large base APK (>40MB):", os.path.basename(apks[0]), os.path.getsize(apks[0]))
+                  shutil.copy2(apks[0], out_base)
+                  return True
+
+              for zp in sorted([z for z in entries if z.lower().endswith(".zip")]):
+                  try:
+                      with zipfile.ZipFile(zp, "r") as zf:
+                          zparts = sorted([n for n in zf.namelist() if "part" in os.path.basename(n).lower()])
+                          if len(zparts) >= 2:
+                              print("Extracting parts from ZIP:", os.path.basename(zp))
+                              with open(out_base, "wb") as out_f:
+                                  for zn in zparts:
+                                      out_f.write(zf.read(zn))
+                              if os.path.getsize(out_base) > 30_000_000 and zipfile.is_zipfile(out_base):
+                                  return True
+                          for zn in zf.namelist():
+                              if zn.lower().endswith(".apk") and zf.getinfo(zn).file_size > 40_000_000:
+                                  with open(out_base, "wb") as out_f:
+                                      out_f.write(zf.read(zn))
+                                  if zipfile.is_zipfile(out_base):
+                                      return True
+                  except Exception:
+                      pass
+              return False
+
+          found = try_assemble_from_dir("apk") or try_assemble_from_dir(".")
+
+          if not found:
+              tags_out = subprocess.check_output(
                   ["gh", "release", "list", "--repo", repo, "--limit", "30", "--json", "tagName", "-q", ".[].tagName"],
-                  text=True
+                  text=True,
               ).splitlines()
-              for t in [x.strip() for x in tags if x.strip() and x.strip() != rel_tag and not x.strip().endswith("-latest")]:
-                  r = subprocess.run(["gh", "release", "download", t, "--repo", repo, "--dir", in_dir, "--clobber"], capture_output=True, text=True)
-                  if r.returncode == 0 and glob.glob(os.path.join(in_dir, "*.apk")):
-                      print(f"Downloaded working base assets from fallback tag: {t}")
+              print("Available Release Tags in repo:", tags_out)
+              orig_tags = [t.strip() for t in tags_out if t.strip() and t.strip() != "v10-latest" and not t.strip().endswith("-latest")]
+              latest_tags = [t.strip() for t in tags_out if t.strip() and t.strip() != "v10-latest" and t.strip().endswith("-latest")]
+
+              for tag in (orig_tags + latest_tags):
+                  tag_dir = os.path.join(in_dir, tag)
+                  os.makedirs(tag_dir, exist_ok=True)
+                  print("Checking release tag:", tag)
+                  subprocess.run(["gh", "release", "download", tag, "--repo", repo, "--dir", tag_dir, "--clobber"], check=False)
+                  if try_assemble_from_dir(tag_dir):
+                      found = True
                       break
+                  shutil.rmtree(tag_dir, ignore_errors=True)
 
-          mya_path = os.path.join(in_dir, "mya.apk")
-          if os.path.exists(mya_path) and os.path.getsize(mya_path) > 50_000_000:
-              print(f"FOUND EXACT WORKING mya.apk ({os.path.getsize(mya_path)/(1024*1024):.2f} MiB)!")
-              shutil.copy2(mya_path, out_base)
-          else:
-              apks = sorted([a for a in glob.glob(os.path.join(in_dir, "*.apk")) if os.path.getsize(a) > 50_000_000], key=lambda x: os.path.getsize(x), reverse=True)
-              if not apks:
-                  raise SystemExit("ERROR: Base-Apk release mein mya.apk nahi mili!")
-              print(f"Using Base-Apk file: {os.path.basename(apks[0])} ({os.path.getsize(apks[0])/(1024*1024):.2f} MiB)")
-              shutil.copy2(apks[0], out_base)
+          if not found or not os.path.exists(out_base):
+              raise SystemExit("ERROR: Base APK (part1..part3 ya >40MB APK) repo ya Releases mein nahi mili!")
+          print("READY /tmp/base_clean.apk ->", os.path.getsize(out_base), "bytes")
+          EOF
 
-          with zipfile.ZipFile(out_base, "r") as zf:
-              dex_list = [n for n in zf.namelist() if n.endswith(".dex")]
-              so_list = [n for n in zf.namelist() if n.startswith("lib/") and n.endswith(".so")]
-              print(f"mya.apk verified -> DEX files: {len(dex_list)}, Native .so libs: {len(so_list)}")
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          export ADAI_ANDROID_JAR=$(ls -d "$SDK_ROOT"/platforms/android-*/android.jar | sort -V | tail -n 1)
+          export ADAI_GEMINI_DEX="out/GEMINI/classes.dex"
+          BUILD_TOOLS=$(ls -d "$SDK_ROOT"/build-tools/* | sort -V | tail -n 1)
 
-          sdk_root = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or "/usr/local/lib/android/sdk"
-          android_jar = sorted(glob.glob(f"{sdk_root}/platforms/android-*/android.jar"))[-1]
-          build_tools = sorted(glob.glob(f"{sdk_root}/build-tools/*"))[-1]
-          env = os.environ.copy()
-          env["ADAI_ANDROID_JAR"] = android_jar
-          env["ADAI_GEMINI_DEX"] = "out/GEMINI/classes.dex"
+          python3 scripts/build_adai_apk.py \
+            "/tmp/base_clean.apk" \
+            "out/V1/classes.dex" \
+            "out/V2/classes.dex" \
+            "/tmp/final_apks" \
+            "$BUILD_TOOLS" \
+            "/tmp/adai.keystore"
 
-          subprocess.run([
-              "python3", "scripts/build_adai_apk.py",
-              out_base, "out/V1/classes.dex", "out/V2/classes.dex",
-              "/tmp/final_apks", build_tools, "/tmp/adai.keystore"
-          ], env=env, check=True)
+          # Also produce 3 equal split parts of AD_AI_Direct_NoClone_Signed.apk in Release for backup convenience
+          python3 - << 'EOF'
+          import os, math
+          direct_apk = "/tmp/final_apks/AD_AI_Direct_NoClone_Signed.apk"
+          if os.path.exists(direct_apk):
+              raw = open(direct_apk, "rb").read()
+              chunk = math.ceil(len(raw) / 3)
+              for idx in range(3):
+                  part_p = f"/tmp/final_apks/part{idx+1}_AD_AI_Direct_NoClone_Signed.bin"
+                  with open(part_p, "wb") as pf:
+                      pf.write(raw[idx*chunk:(idx+1)*chunk])
+          EOF
 
-          upload_files = sorted(glob.glob("/tmp/final_apks/*.apk")) + ["/tmp/final_apks/AD_AI_Admin_Panel.html"]
-          subprocess.run(["gh", "release", "upload", rel_tag, *upload_files, "--repo", repo, "--clobber"], check=True)
+          gh release upload "$RELEASE_TAG" /tmp/final_apks/*.apk /tmp/final_apks/*.bin /tmp/final_apks/AD_AI_Admin_Panel.html \
+            --repo "${{ github.repository }}" --clobber
 
   build-windows-pc-exe:
-    needs: [prepare-v12-release]
+    needs: [prepare-v10-release]
     runs-on: windows-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      RELEASE_TAG: ${{ needs.prepare-v12-release.outputs.release_tag }}
+      RELEASE_TAG: ${{ needs.prepare-v10-release.outputs.release_tag }}
       REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v4
@@ -319,25 +274,34 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Compile Windows AD_AI_Studio_PC.exe
+      - name: Auto-Extract Bundle & Compile Windows AD_AI_Studio_PC.exe
         shell: python
         run: |
-          import os, sys, time, glob, shutil, zipfile, subprocess
+          import os, re, sys, time, glob, shutil, zipfile, subprocess
 
-          for zp in sorted(glob.glob("*.zip"), reverse=True):
+          def ver_key(fn):
+              m = re.search(r'[vV](\d+)', fn)
+              return (int(m.group(1)) if m else 0, os.path.getmtime(fn))
+
+          for zp in sorted(glob.glob("*.zip"), key=ver_key, reverse=True):
               try:
                   with zipfile.ZipFile(zp, "r") as zf:
                       if any("pc_adai_desktop_studio/pc_adai_studio.py" in n for n in zf.namelist()):
+                          print("Auto-extracting newest AD AI bundle on Windows:", zp)
                           zf.extractall(".")
                           break
               except Exception:
                   pass
 
+          if not os.path.exists("pc_adai_desktop_studio/pc_adai_studio.py"):
+              raise SystemExit("ERROR: AD_AI_V10_SINGLE_UPLOAD_BUNDLE.zip repo mein upload karein!")
+
           subprocess.run([sys.executable, "-m", "pip", "install", "flask", "requests", "pywebview", "pyinstaller"], check=True)
+
           pc_dir = os.path.abspath("pc_adai_desktop_studio")
           shutil.copy2(os.path.abspath("Admin_Panel/AD_AI_Admin_Panel.html"), os.path.join(pc_dir, "AD_AI_Admin_Panel.html"))
 
-          subprocess.run([
+          cmd = [
               sys.executable, "-m", "PyInstaller",
               "--noconfirm", "--onefile", "--windowed",
               "--name", "AD_AI_Studio_PC",
@@ -345,18 +309,25 @@ jobs:
               "--add-data", "pc_studio_ui.html;.",
               "--add-data", "AD_AI_Admin_Panel.html;.",
               "pc_adai_studio.py",
-          ], cwd=pc_dir, check=True)
+          ]
+          res = subprocess.run(cmd, cwd=pc_dir, capture_output=True, text=True)
+          if res.returncode != 0:
+              print(res.stdout[-3000:], res.stderr[-3000:])
+              raise RuntimeError("PyInstaller failed to build AD_AI_Studio_PC.exe")
 
           exe_path = os.path.join(pc_dir, "dist", "AD_AI_Studio_PC.exe")
-          zip_path = os.path.join(pc_dir, "dist", "AD_AI_Windows_PC_EXE_V12.zip")
+          zip_path = os.path.join(pc_dir, "dist", "AD_AI_Windows_PC_EXE_V10.zip")
           with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as wz:
               wz.write(exe_path, "AD_AI_Studio_PC.exe")
               wz.write(os.path.join(pc_dir, "AD_AI_Admin_Panel.html"), "AD_AI_Admin_Panel.html")
 
+          tag = os.environ["RELEASE_TAG"]
+          repo = os.environ["REPO"]
           for fpath in (exe_path, zip_path):
               for attempt in range(1, 4):
-                  up = subprocess.run(["gh", "release", "upload", os.environ["RELEASE_TAG"], fpath, "--clobber", "--repo", os.environ["REPO"]], capture_output=True, text=True)
+                  up = subprocess.run(["gh", "release", "upload", tag, fpath, "--clobber", "--repo", repo], capture_output=True, text=True)
                   if up.returncode == 0:
+                      print("Uploaded:", os.path.basename(fpath))
                       break
                   time.sleep(3 * attempt)
               else:
