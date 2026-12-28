@@ -36,8 +36,10 @@ jobs:
                       aid = a.get("id")
                       if aid:
                           dreq = urllib.request.Request(f"https://api.github.com/repos/{repo}/actions/artifacts/{aid}", headers=hdrs, method="DELETE")
-                          try: urllib.request.urlopen(dreq, timeout=10)
-                          except Exception: pass
+                          try:
+                              urllib.request.urlopen(dreq, timeout=10)
+                          except Exception:
+                              pass
           except Exception:
               pass
 
@@ -51,7 +53,7 @@ jobs:
               "- `AD_AI_V1_Clean_Cloned_Signed.apk` (`com.adaiapps.stelv1`)\n"
               "- `AD_AI_V2_Ultra_Cloned_Signed.apk` (`com.adaiapps.stelv2`)\n"
               "- `AD_AI_Gemini_Suggested_Cloned_Signed.apk` (`com.adaiapps.gemini`)\n"
-              "- `AD_AI_Direct_NoClone_Signed.apk` (Same package as `mya.apk` — 100% zero-clone-conflict backup)\n"
+              "- `AD_AI_Direct_NoClone_Signed.apk` (Same package as `mya.apk`)\n"
               "- `AD_AI_Studio_PC.exe` & `AD_AI_Windows_PC_EXE_V12.zip`"
           )
           subprocess.run([
@@ -103,57 +105,48 @@ jobs:
           if not os.path.exists("scripts/build_adai_apk.py"):
               raise SystemExit("ERROR: Repo mein AD_AI_V9_SINGLE_UPLOAD_BUNDLE.zip maujood nahi hai!")
 
-          # 1. Ultra-Safe Post-Splash AdInitProvider (Waits 2.0s so Meta native coldstart finishes 100% cleanly)
-          safe_provider = """package com.ad.mod;
-
-          import android.content.ContentProvider;
-          import android.content.ContentValues;
-          import android.content.Context;
-          import android.database.Cursor;
-          import android.net.Uri;
-          import android.os.Handler;
-          import android.os.Looper;
-
-          public class AdInitProvider extends ContentProvider {
-              private static boolean scheduled = false;
-
-              @Override
-              public boolean onCreate() {
-                  try {
-                      final Context ctx = getContext();
-                      if (ctx != null && !scheduled) {
-                          scheduled = true;
-                          final Handler h = new Handler(Looper.getMainLooper());
-                          final Runnable r = new Runnable() {
-                              int tries = 0;
-                              @Override
-                              public void run() {
-                                  try { AdBootstrap.start(ctx); } catch (Throwable ignored) {}
-                                  tries++;
-                                  if (tries < 35) h.postDelayed(this, 1100L);
-                              }
-                          };
-                          h.postDelayed(r, 2000L);
-                      }
-                  } catch (Throwable ignored) {}
-                  return true;
-              }
-
-              @Override public Cursor query(Uri u, String[] p, String s, String[] sa, String so) { return null; }
-              @Override public String getType(Uri u) { return null; }
-              @Override public Uri insert(Uri u, ContentValues v) { return null; }
-              @Override public int delete(Uri u, String s, String[] sa) { return 0; }
-              @Override public int update(Uri u, ContentValues v, String s, String[] sa) { return 0; }
-          }
-          """
+          safe_provider_lines = [
+              "package com.ad.mod;",
+              "import android.content.ContentProvider;",
+              "import android.content.ContentValues;",
+              "import android.content.Context;",
+              "import android.database.Cursor;",
+              "import android.net.Uri;",
+              "import android.os.Handler;",
+              "import android.os.Looper;",
+              "public class AdInitProvider extends ContentProvider {",
+              "    private static boolean scheduled = false;",
+              "    @Override",
+              "    public boolean onCreate() {",
+              "        try {",
+              "            final Context ctx = getContext();",
+              "            if (ctx != null && !scheduled) {",
+              "                scheduled = true;",
+              "                final Handler h = new Handler(Looper.getMainLooper());",
+              "                final Runnable r = new Runnable() {",
+              "                    int tries = 0;",
+              "                    @Override",
+              "                    public void run() {",
+              "                        try { AdBootstrap.start(ctx); } catch (Throwable ignored) {}",
+              "                        tries++;",
+              "                        if (tries < 35) h.postDelayed(this, 1100L);",
+              "                    }",
+              "                };",
+              "                h.postDelayed(r, 2000L);",
+              "            }",
+              "        } catch (Throwable ignored) {}",
+              "        return true;",
+              "    }",
+              "    @Override public Cursor query(Uri u, String[] p, String s, String[] sa, String so) { return null; }",
+              "    @Override public String getType(Uri u) { return null; }",
+              "    @Override public Uri insert(Uri u, ContentValues v) { return null; }",
+              "    @Override public int delete(Uri u, String s, String[] sa) { return 0; }",
+              "    @Override public int update(Uri u, ContentValues v, String s, String[] sa) { return 0; }",
+              "}"
+          ]
           with open("src_common/com/ad/mod/AdInitProvider.java", "w", encoding="utf-8") as f:
-              f.write(safe_provider)
+              f.write("\n".join(safe_provider_lines) + "\n")
 
-          # 2. Fix scripts/build_adai_apk.py:
-          # - Keep android:process untouched (changing :acra/:mqtt crashes StellaApplication!)
-          # - Strip Play Store split flags if any
-          # - Preserve exact original compression of native .so & resources.arsc + standard 4-byte page zipalign (-f -p 4)
-          # - Also build AD_AI_Direct_NoClone_Signed.apk (clone_pkg=False) as guaranteed zero-clone-conflict edition!
           with open("scripts/build_adai_apk.py", "r", encoding="utf-8") as f:
               bpy = f.read()
 
@@ -164,38 +157,43 @@ jobs:
               'if (clone_pkg and el_name == "manifest" and attr_rid == ATTR_SHARED_USER_ID) or attr_rid in (0x01010591, 0x0101064e, 0x0101064f):'
           )
 
-          # When clone_pkg is False, keep detected_pkg in manifest & AdInitProvider authority!
           bpy = bpy.replace(
               "target_pkg = new_pkg if clone_pkg else JAVA_BASE_PKG",
               "target_pkg = new_pkg if clone_pkg else detected_pkg"
           )
 
-          # Use standard Android page-aligned zipalign (-f -p 4) first because forcing -P 16 on 4KB-compiled .so libs can break JNI dlopen on some phones!
-          old_align = '''    aligned_apk = os.path.join(work, "aligned.apk")
-    align_res = subprocess.run([zipalign_bin, "-P", "16", "-f", "4", unsigned_apk, aligned_apk])
-    if align_res.returncode != 0:
-        run_cmd([zipalign_bin, "-f", "-p", "4", unsigned_apk, aligned_apk])'''
-          new_align = '''    aligned_apk = os.path.join(work, "aligned.apk")
-    run_cmd([zipalign_bin, "-f", "-p", "4", unsigned_apk, aligned_apk])'''
-          if old_align in bpy:
-              bpy = bpy.replace(old_align, new_align, 1)
+          old_align_lines = [
+              '    aligned_apk = os.path.join(work, "aligned.apk")',
+              '    align_res = subprocess.run([zipalign_bin, "-P", "16", "-f", "4", unsigned_apk, aligned_apk])',
+              '    if align_res.returncode != 0:',
+              '        run_cmd([zipalign_bin, "-f", "-p", "4", unsigned_apk, aligned_apk])',
+          ]
+          new_align_lines = [
+              '    aligned_apk = os.path.join(work, "aligned.apk")',
+              '    run_cmd([zipalign_bin, "-f", "-p", "4", unsigned_apk, aligned_apk])',
+          ]
+          old_align_str = "\n".join(old_align_lines)
+          new_align_str = "\n".join(new_align_lines)
+          if old_align_str in bpy:
+              bpy = bpy.replace(old_align_str, new_align_str, 1)
 
-          # Add 4th Direct No-Clone build in main() right after Gemini Edition
-          extra_direct_call = '''    log_step(4, 4, 25, "Building AD AI Direct No-Clone (Exact mya.apk Package + V12 Auto Engine)")
-    build_single_variant(
-        orig_apk, dex_gemini,
-        os.path.join(out_dir, "AD_AI_Direct_NoClone_Signed.apk"),
-        app_name="AD AI Pro",
-        new_pkg="com.facebook.stella",
-        clone_pkg=False,
-        bt_dir=bt_dir,
-        ks_path=ks_path,
-        accent_rgb=(0, 229, 255),
-        ring2_rgb=(187, 107, 255),
-        sub_label="PRO",
-    )
-'''
-          bpy = bpy.replace('if __name__ == "__main__":', extra_direct_call + '\nif __name__ == "__main__":', 1)
+          extra_direct_lines = [
+              '    log_step(4, 4, 25, "Building AD AI Direct No-Clone (Exact mya.apk Package + V12 Auto Engine)")',
+              '    build_single_variant(',
+              '        orig_apk, dex_gemini,',
+              '        os.path.join(out_dir, "AD_AI_Direct_NoClone_Signed.apk"),',
+              '        app_name="AD AI Pro",',
+              '        new_pkg="com.facebook.stella",',
+              '        clone_pkg=False,',
+              '        bt_dir=bt_dir,',
+              '        ks_path=ks_path,',
+              '        accent_rgb=(0, 229, 255),',
+              '        ring2_rgb=(187, 107, 255),',
+              '        sub_label="PRO",',
+              '    )',
+          ]
+          extra_direct_str = "\n".join(extra_direct_lines) + "\n"
+          bpy = bpy.replace('if __name__ == "__main__":', extra_direct_str + '\nif __name__ == "__main__":', 1)
 
           with open("scripts/build_adai_apk.py", "w", encoding="utf-8") as f:
               f.write(bpy)
@@ -258,14 +256,23 @@ jobs:
           out_base = "/tmp/base_clean.apk"
           os.makedirs(in_dir, exist_ok=True)
 
-          # STRICT PRIORITY: Download ONLY from `Base-Apk` / `base-apk` tag first so old v8/v10 APKs are NEVER picked!
           for btag in ("Base-Apk", "base-apk"):
               r = subprocess.run(["gh", "release", "download", btag, "--repo", repo, "--dir", in_dir, "--clobber"], capture_output=True, text=True)
               if r.returncode == 0 and glob.glob(os.path.join(in_dir, "*")):
                   print(f"Downloaded working base assets from release tag: {btag}")
                   break
 
-          # Prefer mya.apk explicitly if present
+          if not glob.glob(os.path.join(in_dir, "*")):
+              tags = subprocess.check_output(
+                  ["gh", "release", "list", "--repo", repo, "--limit", "30", "--json", "tagName", "-q", ".[].tagName"],
+                  text=True
+              ).splitlines()
+              for t in [x.strip() for x in tags if x.strip() and x.strip() != rel_tag and not x.strip().endswith("-latest")]:
+                  r = subprocess.run(["gh", "release", "download", t, "--repo", repo, "--dir", in_dir, "--clobber"], capture_output=True, text=True)
+                  if r.returncode == 0 and glob.glob(os.path.join(in_dir, "*.apk")):
+                      print(f"Downloaded working base assets from fallback tag: {t}")
+                      break
+
           mya_path = os.path.join(in_dir, "mya.apk")
           if os.path.exists(mya_path) and os.path.getsize(mya_path) > 50_000_000:
               print(f"FOUND EXACT WORKING mya.apk ({os.path.getsize(mya_path)/(1024*1024):.2f} MiB)!")
@@ -277,7 +284,6 @@ jobs:
               print(f"Using Base-Apk file: {os.path.basename(apks[0])} ({os.path.getsize(apks[0])/(1024*1024):.2f} MiB)")
               shutil.copy2(apks[0], out_base)
 
-          # Print diagnostic info of mya.apk so build logs confirm package, dex count & native libs
           with zipfile.ZipFile(out_base, "r") as zf:
               dex_list = [n for n in zf.namelist() if n.endswith(".dex")]
               so_list = [n for n in zf.namelist() if n.startswith("lib/") and n.endswith(".so")]
@@ -316,7 +322,7 @@ jobs:
       - name: Compile Windows AD_AI_Studio_PC.exe
         shell: python
         run: |
-          import os, sys, glob, shutil, zipfile, subprocess
+          import os, sys, time, glob, shutil, zipfile, subprocess
 
           for zp in sorted(glob.glob("*.zip"), reverse=True):
               try:
@@ -348,4 +354,10 @@ jobs:
               wz.write(os.path.join(pc_dir, "AD_AI_Admin_Panel.html"), "AD_AI_Admin_Panel.html")
 
           for fpath in (exe_path, zip_path):
-              subprocess.run(["gh", "release", "upload", os.environ["RELEASE_TAG"], fpath, "--clobber", "--repo", os.environ["REPO"]], check=True)
+              for attempt in range(1, 4):
+                  up = subprocess.run(["gh", "release", "upload", os.environ["RELEASE_TAG"], fpath, "--clobber", "--repo", os.environ["REPO"]], capture_output=True, text=True)
+                  if up.returncode == 0:
+                      break
+                  time.sleep(3 * attempt)
+              else:
+                  raise RuntimeError(f"Failed uploading {fpath}")
