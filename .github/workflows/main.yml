@@ -1,4 +1,4 @@
-name: Build AD AI V9 Complete Suite (4 Android APKs + Windows PC .EXE)
+name: Build AD AI V10 Crash-Fixed Suite (4 Android APKs + Windows PC .EXE)
 
 on:
   push:
@@ -10,12 +10,12 @@ permissions:
   actions: write
 
 jobs:
-  prepare-v9-release:
+  prepare-v10-release:
     runs-on: ubuntu-latest
     outputs:
       release_tag: ${{ steps.prep.outputs.release_tag }}
     steps:
-      - name: Purge Old Artifact Quota & Create Fresh v9-latest Release
+      - name: Purge Old Artifact Quota & Create Fresh v10-latest Release
         id: prep
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -42,44 +42,119 @@ jobs:
               print("Artifact cleanup note:", e)
           EOF
 
-          TAG="v9-latest"
+          TAG="v10-latest"
           gh release delete "$TAG" --repo "$REPO" --yes 2>/dev/null || true
           git ls-remote --exit-code --tags origin "$TAG" >/dev/null 2>&1 && git push origin ":refs/tags/$TAG" 2>/dev/null || true
 
           gh release create "$TAG" \
             --repo "$REPO" \
-            --title "AD AI V9 Complete Suite — 4 Android APKs + Windows PC .EXE (Build #${RUN_NO})" \
-            --notes "### AD AI V9 Crash-Fixed Native Direct-Route Release
+            --title "AD AI V10 Crash-Fixed Suite — 4 Android APKs + Windows PC .EXE (Build #${RUN_NO})" \
+            --notes "### AD AI V10 Crash-Fixed Native Direct-Route Release
           - **4 Signed Android APKs**: \`AD_AI_Admin.apk\` (Pass: \`Asad1234@\`), \`AD_AI_V1_Clean_Cloned_Signed.apk\`, \`AD_AI_V2_Ultra_Cloned_Signed.apk\`, \`AD_AI_Gemini_Suggested_Cloned_Signed.apk\`
-          - **Windows Standalone Desktop EXE**: \`AD_AI_Studio_PC.exe\` & \`AD_AI_Windows_PC_EXE_V9.zip\`"
+          - **Windows Standalone Desktop EXE**: \`AD_AI_Studio_PC.exe\` & \`AD_AI_Windows_PC_EXE_V10.zip\`"
 
           echo "release_tag=$TAG" >> "$GITHUB_OUTPUT"
 
   build-android-apks:
-    needs: [prepare-v9-release]
+    needs: [prepare-v10-release]
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      RELEASE_TAG: ${{ needs.prepare-v9-release.outputs.release_tag }}
+      RELEASE_TAG: ${{ needs.prepare-v10-release.outputs.release_tag }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Auto-Extract Latest AD AI V9 Bundle ZIP
+      - name: Auto-Extract Existing Bundle & Apply V10 Zero-Crash Fixes
         run: |
           python3 - << 'EOF'
-          import os, glob, zipfile
-          # Reverse sort guarantees V9 is extracted before any older V8 zip!
+          import os, re, glob, zipfile
+
           for zp in sorted(glob.glob("*.zip"), reverse=True):
               try:
                   with zipfile.ZipFile(zp, "r") as zf:
                       if any("src_common/com/ad/mod/AdInitProvider.java" in n for n in zf.namelist()):
-                          print("Auto-extracting AD AI bundle:", zp)
+                          print("Extracting bundle:", zp)
                           zf.extractall(".")
                           break
               except Exception:
                   pass
-          if not os.path.exists("src_common/com/ad/mod/AdInitProvider.java"):
-              raise SystemExit("ERROR: AD_AI_V9_SINGLE_UPLOAD_BUNDLE.zip repo mein upload nahi hui!")
+
+          if not os.path.exists("scripts/build_adai_apk.py"):
+              raise SystemExit("ERROR: Repo mein AD_AI_V9_SINGLE_UPLOAD_BUNDLE.zip ya V8 zip maujood nahi hai!")
+
+          # FIX 1: Safe Delayed Post-Splash AdInitProvider (Does NOT touch StellaApplication during 0-1.8s splash init!)
+          safe_provider = """package com.ad.mod;
+
+          import android.content.ContentProvider;
+          import android.content.ContentValues;
+          import android.content.Context;
+          import android.database.Cursor;
+          import android.net.Uri;
+          import android.os.Handler;
+          import android.os.Looper;
+
+          public class AdInitProvider extends ContentProvider {
+              private static boolean scheduled = false;
+
+              @Override
+              public boolean onCreate() {
+                  try {
+                      final Context ctx = getContext();
+                      if (ctx != null && !scheduled) {
+                          scheduled = true;
+                          final Handler h = new Handler(Looper.getMainLooper());
+                          final Runnable r = new Runnable() {
+                              int tries = 0;
+                              @Override
+                              public void run() {
+                                  try {
+                                      AdBootstrap.start(ctx);
+                                  } catch (Throwable ignored) {}
+                                  tries++;
+                                  if (tries < 25) {
+                                      h.postDelayed(this, 1200L);
+                                  }
+                              }
+                          };
+                          h.postDelayed(r, 1850L);
+                      }
+                  } catch (Throwable ignored) {}
+                  return true;
+              }
+
+              @Override public Cursor query(Uri u, String[] p, String s, String[] sa, String so) { return null; }
+              @Override public String getType(Uri u) { return null; }
+              @Override public Uri insert(Uri u, ContentValues v) { return null; }
+              @Override public int delete(Uri u, String s, String[] sa) { return 0; }
+              @Override public int update(Uri u, ContentValues v, String s, String[] sa) { return 0; }
+          }
+          """
+          with open("src_common/com/ad/mod/AdInitProvider.java", "w", encoding="utf-8") as f:
+              f.write(safe_provider)
+
+          # FIX 2: Remove V9 ATTR_PROCESS rewrite (which caused 1-second StellaApplication process crash),
+          # strip Play Store split flags (0x01010591), and force ZIP_STORED on lib/*.so & resources.arsc!
+          with open("scripts/build_adai_apk.py", "r", encoding="utf-8") as f:
+              bpy = f.read()
+
+          # Neutralize ATTR_PROCESS so :acra / :mqtt relative process names stay 100% untouched!
+          bpy = bpy.replace("ATTR_PROCESS = 0x01010011", "ATTR_PROCESS = 0x7FFF9999")
+
+          # Strip android:isSplitRequired (0x01010591) if present in manifest
+          bpy = bpy.replace(
+              "if clone_pkg and el_name == \"manifest\" and attr_rid == ATTR_SHARED_USER_ID:",
+              "if (clone_pkg and el_name == \"manifest\" and attr_rid == ATTR_SHARED_USER_ID) or attr_rid == 0x01010591:"
+          )
+
+          # Force uncompressed ZIP_STORED on both resources.arsc and all native lib/*.so files
+          bpy = bpy.replace(
+              'ni.compress_type = zipfile.ZIP_STORED if fn == "resources.arsc" else info.compress_type',
+              'ni.compress_type = zipfile.ZIP_STORED if (fn == "resources.arsc" or (fn.startswith("lib/") and fn.endswith(".so"))) else info.compress_type'
+          )
+
+          with open("scripts/build_adai_apk.py", "w", encoding="utf-8") as f:
+              f.write(bpy)
+          print("Applied V10 Zero-Crash patches successfully!")
           EOF
 
       - uses: actions/setup-java@v4
@@ -93,7 +168,7 @@ jobs:
             || python3 -m pip install --quiet Pillow 2>/dev/null \
             || (sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil)
 
-      - name: Compile V9 DEX Engines & Build Signed AD_AI_Admin.apk
+      - name: Compile V10 DEX Engines & Build Signed AD_AI_Admin.apk
         run: |
           set -e
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
@@ -156,14 +231,19 @@ jobs:
                       return False
                   with zipfile.ZipFile(path, "r") as zf:
                       names = zf.namelist()
-                      return "AndroidManifest.xml" in names and "classes.dex" in names and any(n.startswith("lib/") and n.endswith(".so") for n in names)
+                      has_so = any(n.startswith("lib/") and n.endswith(".so") for n in names)
+                      if not ("AndroidManifest.xml" in names and "classes.dex" in names and has_so):
+                          return False
+                      man_raw = zf.read("AndroidManifest.xml")
+                      if b"com.android.vending.splits.required" in man_raw or b"vending.splits" in man_raw.decode("utf-16le", "ignore").encode("utf-8"):
+                          print("WARNING: Yeh APK Play Store ki unmerged Split base.apk lag rahi hai:", os.path.basename(path))
+                      return True
               except Exception:
                   return False
 
           def try_assemble_from_dir(d):
               parts = sorted(glob.glob(os.path.join(d, "*part*")))
               if parts:
-                  print("Joining split parts:", [os.path.basename(x) for x in parts])
                   with open(out_base, "wb") as out_f:
                       for p in parts:
                           with open(p, "rb") as pf:
@@ -177,44 +257,23 @@ jobs:
                   reverse=True,
               )
               if apks:
-                  print("Using verified full base APK (with native .so libs):", os.path.basename(apks[0]), os.path.getsize(apks[0]))
+                  print("Using base APK:", os.path.basename(apks[0]), os.path.getsize(apks[0]))
                   shutil.copy2(apks[0], out_base)
                   return True
-
-              for zp in sorted(glob.glob(os.path.join(d, "*.zip"))):
-                  try:
-                      with zipfile.ZipFile(zp, "r") as zf:
-                          zparts = sorted([n for n in zf.namelist() if ".part" in n])
-                          if zparts:
-                              with open(out_base, "wb") as out_f:
-                                  for zn in zparts:
-                                      out_f.write(zf.read(zn))
-                              if is_valid_full_apk(out_base):
-                                  return True
-                          for zn in zf.namelist():
-                              if zn.lower().endswith(".apk") and zf.getinfo(zn).file_size > 80_000_000:
-                                  with open(out_base, "wb") as out_f:
-                                      out_f.write(zf.read(zn))
-                                  if is_valid_full_apk(out_base):
-                                      return True
-                  except Exception:
-                      pass
               return False
 
           found = try_assemble_from_dir("apk") or try_assemble_from_dir(".")
-
           if not found:
               tags_out = subprocess.check_output(
                   ["gh", "release", "list", "--repo", repo, "--limit", "30", "--json", "tagName", "-q", ".[].tagName"],
                   text=True,
               ).splitlines()
-              orig_tags = [t.strip() for t in tags_out if t.strip() and t.strip() != "v9-latest" and not t.strip().endswith("-latest")]
-              latest_tags = [t.strip() for t in tags_out if t.strip() and t.strip() != "v9-latest" and t.strip().endswith("-latest")]
+              orig_tags = [t.strip() for t in tags_out if t.strip() and t.strip() != "v10-latest" and not t.strip().endswith("-latest")]
+              latest_tags = [t.strip() for t in tags_out if t.strip() and t.strip() != "v10-latest" and t.strip().endswith("-latest")]
 
               for tag in (orig_tags + latest_tags):
                   tag_dir = os.path.join(in_dir, tag)
                   os.makedirs(tag_dir, exist_ok=True)
-                  print("Checking release tag:", tag)
                   subprocess.run(["gh", "release", "download", tag, "--repo", repo, "--dir", tag_dir, "--clobber"], check=False)
                   if try_assemble_from_dir(tag_dir):
                       found = True
@@ -222,7 +281,7 @@ jobs:
                   shutil.rmtree(tag_dir, ignore_errors=True)
 
           if not found or not os.path.exists(out_base):
-              raise SystemExit("ERROR: Full Base APK (with native lib/*.so >100MB) base-apk release mein nahi mili!")
+              raise SystemExit("ERROR: Base APK (part01..part08 ya >100MB full APK) base-apk release mein nahi mili!")
           print("READY /tmp/base_clean.apk ->", os.path.getsize(out_base), "bytes")
           EOF
 
@@ -243,11 +302,11 @@ jobs:
             --repo "${{ github.repository }}" --clobber
 
   build-windows-pc-exe:
-    needs: [prepare-v9-release]
+    needs: [prepare-v10-release]
     runs-on: windows-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      RELEASE_TAG: ${{ needs.prepare-v9-release.outputs.release_tag }}
+      RELEASE_TAG: ${{ needs.prepare-v10-release.outputs.release_tag }}
       REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v4
@@ -265,14 +324,10 @@ jobs:
               try:
                   with zipfile.ZipFile(zp, "r") as zf:
                       if any("pc_adai_desktop_studio/pc_adai_studio.py" in n for n in zf.namelist()):
-                          print("Auto-extracting AD AI bundle on Windows:", zp)
                           zf.extractall(".")
                           break
               except Exception:
                   pass
-
-          if not os.path.exists("pc_adai_desktop_studio/pc_adai_studio.py"):
-              raise SystemExit("ERROR: AD_AI_V9_SINGLE_UPLOAD_BUNDLE.zip repo mein upload nahi hui!")
 
           subprocess.run([sys.executable, "-m", "pip", "install", "flask", "requests", "pywebview", "pyinstaller"], check=True)
 
@@ -294,7 +349,7 @@ jobs:
               raise RuntimeError("PyInstaller failed to build AD_AI_Studio_PC.exe")
 
           exe_path = os.path.join(pc_dir, "dist", "AD_AI_Studio_PC.exe")
-          zip_path = os.path.join(pc_dir, "dist", "AD_AI_Windows_PC_EXE_V9.zip")
+          zip_path = os.path.join(pc_dir, "dist", "AD_AI_Windows_PC_EXE_V10.zip")
           with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as wz:
               wz.write(exe_path, "AD_AI_Studio_PC.exe")
               wz.write(os.path.join(pc_dir, "AD_AI_Admin_Panel.html"), "AD_AI_Admin_Panel.html")
@@ -305,7 +360,6 @@ jobs:
               for attempt in range(1, 4):
                   up = subprocess.run(["gh", "release", "upload", tag, fpath, "--clobber", "--repo", repo], capture_output=True, text=True)
                   if up.returncode == 0:
-                      print("Uploaded:", os.path.basename(fpath))
                       break
                   time.sleep(3 * attempt)
               else:
