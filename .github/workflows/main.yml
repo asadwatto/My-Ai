@@ -1,4 +1,4 @@
-name: Build AD AI V12 Complete Suite (4 Signed APKs + Admin + PC .EXE — Asad Admin V1 Synced)
+name: Build AD AI V14 Final Suite (Smali Boot Clones + Deep SSL Unpin + Zero Notif + PiP + Asad Admin V1)
 
 on:
   push:
@@ -10,12 +10,12 @@ permissions:
   actions: write
 
 jobs:
-  prepare-v12-release:
+  prepare-v14-release:
     runs-on: ubuntu-latest
     outputs:
       release_tag: ${{ steps.prep.outputs.release_tag }}
     steps:
-      - name: Purge Old Artifact Quota (Keep base-apk-vault Safe) & Create Fresh v12-latest Release
+      - name: Purge Old Artifact Quota (Keep base-apk-vault Safe) & Create Fresh v14-latest Release
         id: prep
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -38,38 +38,39 @@ jobs:
                           dreq = urllib.request.Request(f"https://api.github.com/repos/{repo}/actions/artifacts/{aid}", headers=hdrs, method="DELETE")
                           try: urllib.request.urlopen(dreq, timeout=10)
                           except Exception: pass
-          except Exception as e:
-              print("Artifact cleanup note:", e)
+          except Exception:
+              pass
           EOF
 
-          TAG="v12-latest"
+          TAG="v14-latest"
           gh release delete "$TAG" --repo "$REPO" --yes 2>/dev/null || true
           git ls-remote --exit-code --tags origin "$TAG" >/dev/null 2>&1 && git push origin ":refs/tags/$TAG" 2>/dev/null || true
 
           gh release create "$TAG" \
             --repo "$REPO" \
-            --title "AD AI V12 Complete Suite — Direct Pro + 3 Working Clones + Asad Admin V1 Sync (Build #${RUN_NO})" \
-            --notes "### AD AI V12 Complete Fix Release (My-Ai)
-          - **Direct Signed APK**: \`AD_AI_Direct_NoClone_Signed.apk\` (No Notifications + Instant Reset + Direct Contact Info + Asad Admin V1 Key Sync)
-          - **3 Working Cloned Signed APKs**: \`AD_AI_V1_Clean_Cloned_Signed.apk\`, \`AD_AI_V2_Ultra_Cloned_Signed.apk\`, \`AD_AI_Gemini_Suggested_Cloned_Signed.apk\` (Highest-InitOrder HUD Boot Fix!)
-          - **Admin Panel APK & Web**: \`AD_AI_Admin.apk\` (Pass: \`Asad1234@\`, synced with \`Asad Admin V1\`)
-          - **Windows Desktop EXE**: \`AD_AI_Studio_PC.exe\` & \`AD_AI_Windows_PC_EXE_V12.zip\`"
+            --title "AD AI V14 Final Suite — Direct Pro + 3 Smali-Hooked Clones + PiP + Asad Admin V1 (Build #${RUN_NO})" \
+            --notes "### AD AI V14 Complete Final Release (My-Ai)
+          - **Direct Signed APK**: \`AD_AI_Direct_NoClone_Signed.apk\` (Icon: \`AD PRO V14\` — Zero Notification Permissions + Hard 1-Click Reset + Calm One-Shot Delete + Loop Counter + PiP Mini Window + Asad Admin V1 Sync)
+          - **3 Smali-Boot-Hooked Cloned Signed APKs**: \`AD_AI_V1_Clean_Cloned_Signed.apk\`, \`AD_AI_V2_Ultra_Cloned_Signed.apk\`, \`AD_AI_Gemini_Suggested_Cloned_Signed.apk\`
+          - **Admin Panel APK & Web (Hidden Password Prompt)**: \`AD_AI_Admin.apk\` & \`AD_AI_Admin_Panel.html\`
+          - **Boot & Deep SSL Unpinning Report**: \`V14_BOOT_AND_SSL_REPORT.txt\`
+          - **Windows Desktop EXE**: \`AD_AI_Studio_PC.exe\` & \`AD_AI_Windows_PC_EXE_V14.zip\`"
 
           echo "release_tag=$TAG" >> "$GITHUB_OUTPUT"
 
   build-android-apks:
-    needs: [prepare-v12-release]
+    needs: [prepare-v14-release]
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       REPO: ${{ github.repository }}
-      RELEASE_TAG: ${{ needs.prepare-v12-release.outputs.release_tag }}
+      RELEASE_TAG: ${{ needs.prepare-v14-release.outputs.release_tag }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
 
-      - name: Auto-Extract Newest AD AI Bundle ZIP
+      - name: Auto-Extract Newest AD AI V14 Bundle ZIP
         run: |
           python3 - << 'EOF'
           import glob, os, zipfile
@@ -88,7 +89,7 @@ jobs:
               except Exception:
                   pass
           if not os.path.exists("scripts/build_adai_apk.py"):
-              raise SystemExit("ERROR: AD_AI_V12_MY_AI_SINGLE_UPLOAD_BUNDLE.zip repo mein upload karein!")
+              raise SystemExit("ERROR: AD_AI_V14_MY_AI_FINAL_BUNDLE.zip repo mein upload karein!")
           EOF
 
       - uses: actions/setup-java@v4
@@ -96,10 +97,16 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Install Pillow
-        run: pip install pillow
+      - name: Install Pillow & Smali Tools for Clone Boot Hooking + Deep SSL Unpinning
+        run: |
+          pip install pillow
+          curl -fsSL -o /tmp/baksmali.jar "https://repo1.maven.org/maven2/org/smali/baksmali/2.5.2/baksmali-2.5.2.jar" || \
+            curl -fsSL -o /tmp/baksmali.jar "https://bitbucket.org/JesusFreke/smali/downloads/baksmali-2.5.2.jar" || true
+          curl -fsSL -o /tmp/smali.jar "https://repo1.maven.org/maven2/org/smali/smali/2.5.2/smali-2.5.2.jar" || \
+            curl -fsSL -o /tmp/smali.jar "https://bitbucket.org/JesusFreke/smali/downloads/smali-2.5.2.jar" || true
+          ls -lh /tmp/baksmali.jar /tmp/smali.jar || true
 
-      - name: Compile V12 DEX Engines & Build Signed AD_AI_Admin.apk
+      - name: Compile V14 DEX Engines & Build Signed AD_AI_Admin.apk
         run: |
           set -e
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
@@ -150,7 +157,7 @@ jobs:
             --out /tmp/final_apks/AD_AI_Admin.apk /tmp/adm_build/aligned.apk
           cp Admin_Panel/AD_AI_Admin_Panel.html /tmp/final_apks/AD_AI_Admin_Panel.html
 
-      - name: Assemble Base APK (Auto-Vault Safe Backup), Build All 4 V12 Signed APKs & Upload to Release
+      - name: Assemble Base APK (Auto-Vault Safe Backup), Smali-Hook & Build All 4 V14 Signed APKs
         run: |
           set -e
           python3 - << 'EOF'
@@ -169,7 +176,6 @@ jobs:
                   key=lambda x: [int(c) if c.isdigit() else c.lower() for c in re.split(r'(\d+)', os.path.basename(x))]
               )
               if len(parts) >= 2:
-                  print("Joining split parts:", [os.path.basename(x) for x in parts])
                   with open(out_base, "wb") as out_f:
                       for p in parts:
                           with open(p, "rb") as pf: shutil.copyfileobj(pf, out_f)
@@ -208,7 +214,7 @@ jobs:
                   text=True,
               ).splitlines()
               ordered_tags = (["base-apk-vault"] if "base-apk-vault" in tags_out else []) + [
-                  t.strip() for t in tags_out if t.strip() and t.strip() not in ("base-apk-vault", "v12-latest")
+                  t.strip() for t in tags_out if t.strip() and t.strip() not in ("base-apk-vault", "v14-latest")
               ]
               for tag in ordered_tags:
                   tag_dir = os.path.join(in_dir, tag)
@@ -235,14 +241,12 @@ jobs:
 
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           BUILD_TOOLS=$(ls -d "$SDK_ROOT"/build-tools/* | sort -V | tail -n 1)
-          if [ -f "keystore/asadwatto_v1.jks" ]; then
-            KS_PATH="keystore/asadwatto_v1.jks"
-          else
-            KS_PATH="/tmp/adai.keystore"
-          fi
+          [ -f "keystore/asadwatto_v1.jks" ] && KS_PATH="keystore/asadwatto_v1.jks" || KS_PATH="/tmp/adai.keystore"
           export ADAI_KS_PASS="asad1122"
           export ADAI_KEY_ALIAS="asadwattokey"
           export ADAI_GEMINI_DEX="out/GEMINI/classes.dex"
+          export BAKSMALI_JAR="/tmp/baksmali.jar"
+          export SMALI_JAR="/tmp/smali.jar"
 
           python3 scripts/build_adai_apk.py \
             "/tmp/base_clean.apk" \
@@ -265,16 +269,16 @@ jobs:
           EOF
 
           gh release edit "base-apk-vault" --prerelease --repo "$REPO" 2>/dev/null || true
-          gh release upload "$RELEASE_TAG" /tmp/final_apks/*.apk /tmp/final_apks/*.bin /tmp/final_apks/AD_AI_Admin_Panel.html --clobber --repo "$REPO"
+          gh release upload "$RELEASE_TAG" /tmp/final_apks/* --clobber --repo "$REPO"
           gh release edit "$RELEASE_TAG" --latest --repo "$REPO" 2>/dev/null || true
 
   build-windows-pc-exe:
-    needs: [prepare-v12-release]
+    needs: [prepare-v14-release]
     runs-on: windows-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       REPO: ${{ github.repository }}
-      RELEASE_TAG: ${{ needs.prepare-v12-release.outputs.release_tag }}
+      RELEASE_TAG: ${{ needs.prepare-v14-release.outputs.release_tag }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -308,7 +312,7 @@ jobs:
           ]
           subprocess.run(cmd, cwd=pc_dir, check=True)
           exe_out = os.path.join(pc_dir, "dist", "AD_AI_Studio_PC.exe")
-          win_zip = os.path.abspath("AD_AI_Windows_PC_EXE_V12.zip")
+          win_zip = os.path.abspath("AD_AI_Windows_PC_EXE_V14.zip")
           with zipfile.ZipFile(win_zip, "w", zipfile.ZIP_DEFLATED) as wz:
               wz.write(exe_out, "AD_AI_Studio_PC.exe")
               wz.write("Admin_Panel/AD_AI_Admin_Panel.html", "AD_AI_Admin_Panel.html")
