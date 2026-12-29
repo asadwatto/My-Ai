@@ -117,6 +117,11 @@ jobs:
                       print("Extracting target V15 bundle:", zp)
                       zf.extractall(".")
                       break
+          for sp in ("scripts/build_adai_apk.py", "scripts/build_ruby_apk.py"):
+              if os.path.exists(sp):
+                  sc = open(sp, "r", encoding="utf-8", errors="ignore").read()
+                  sc = sc.replace(', "--v4-signing-enabled", "false"', '').replace('"--v4-signing-enabled", "false", ', '')
+                  open(sp, "w", encoding="utf-8").write(sc)
           EOF
 
           curl -fsSL -L -o /tmp/baksmali.jar "https://repo1.maven.org/maven2/org/smali/baksmali/2.5.2/baksmali-2.5.2.jar" ||             curl -fsSL -L -o /tmp/baksmali.jar "https://bitbucket.org/JesusFreke/smali/downloads/baksmali-2.5.2.jar" || true
@@ -147,7 +152,7 @@ jobs:
           "$D8" --min-api 21 --lib "$ANDROID_JAR" --output /tmp/adm_build $(find /tmp/adm_build/cls -name "*.class")
           (cd /tmp/adm_build && zip -0 unaligned.apk classes.dex)
           "$ZIPALIGN" -f -p 4 /tmp/adm_build/unaligned.apk /tmp/adm_build/aligned.apk
-          "$APKSIGNER" sign --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false             --ks "$KS_PATH" --ks-key-alias "$KEY_ALIAS" --ks-pass "pass:$KS_PASS" --key-pass "pass:$KS_PASS"             --out /tmp/final_apks/Asad_Admin_ADAI.apk /tmp/adm_build/aligned.apk
+          "$APKSIGNER" sign --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true             --ks "$KS_PATH" --ks-key-alias "$KEY_ALIAS" --ks-pass "pass:$KS_PASS" --key-pass "pass:$KS_PASS"             --out /tmp/final_apks/Asad_Admin_ADAI.apk /tmp/adm_build/aligned.apk
           cp Admin_Panel/AD_AI_Admin_Panel.html /tmp/final_apks/Asad_Admin_Panel.html
 
           python3 - << 'EOF'
@@ -183,11 +188,25 @@ jobs:
 
           rm -f /tmp/final_apks/*.idsig
           for apk in /tmp/final_apks/*.apk; do
-            "$APKSIGNER" verify --verbose "$apk" | head -n 6
+            [ -f "$apk" ] && "$APKSIGNER" verify --verbose "$apk" | head -n 6
           done
-          for f in /tmp/final_apks/*; do
-            [ -f "$f" ] && gh release upload "$RELEASE_TAG" "$f" --clobber --repo "$REPO"
-          done
+          python3 - << 'EOF'
+          import glob, os, time, subprocess
+          repo, tag = os.environ["REPO"], os.environ["RELEASE_TAG"]
+          for fpath in sorted(glob.glob("/tmp/final_apks/*")):
+              if not os.path.isfile(fpath) or fpath.endswith(".idsig") or os.path.getsize(fpath) == 0:
+                  continue
+              fname = os.path.basename(fpath)
+              for attempt in range(1, 5):
+                  r = subprocess.run(["gh", "release", "upload", tag, fpath, "--clobber", "--repo", repo], capture_output=True, text=True)
+                  if r.returncode == 0:
+                      print(f"[UPLOADED] {fname} ({os.path.getsize(fpath):,} bytes)")
+                      break
+                  subprocess.run(["gh", "release", "delete-asset", tag, fname, "--yes", "--repo", repo], check=False)
+                  time.sleep(2 * attempt)
+              else:
+                  raise SystemExit(f"Upload failed for {fname}")
+          EOF
           gh release edit "$RELEASE_TAG" --latest --repo "$REPO"
 
   build-windows-pc-exe:
