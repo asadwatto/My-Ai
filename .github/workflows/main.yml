@@ -1,4 +1,4 @@
-name: Build My-Ai V16 Suite (Mail Studio Dual-Card Box + Separate DB + Shizuku Turbo + Litho Input Fix)
+name: Build My-Ai V17 Suite (Verified Certificates Fix + Original For-Ruby Admin/Mail Studio + Shizuku + MuseAC)
 
 on:
   push:
@@ -10,7 +10,7 @@ permissions:
   actions: write
 
 jobs:
-  prepare-myai-v16:
+  prepare-myai-v17:
     runs-on: ubuntu-latest
     outputs:
       release_tag: ${{ steps.prep.outputs.release_tag }}
@@ -18,31 +18,24 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
-
-      - name: Auto-Clean Older Root Bundle ZIPs (Keep ONLY MY_AI_V16 Bundle, Keep All Releases Safe!)
+      - name: Auto-Clean Old Root ZIPs (Keep ONLY MY_AI_V17 Bundle, Keep All Releases Safe!)
         run: |
           python3 - << 'EOF'
           import glob, os, subprocess
           zips = [z for z in glob.glob("*.zip") if os.path.isfile(z) and "part" not in z.lower()]
           if len(zips) > 1:
-              def rank(zp):
-                  low = zp.lower()
-                  bonus = 30000000000 if "my_ai_v16" in low else (10000000000 if "my_ai_v15" in low else 0)
-                  return bonus + os.path.getmtime(zp)
-              zips_sorted = sorted(zips, key=rank, reverse=True)
-              keep = zips_sorted[0]
-              for old_z in zips_sorted[1:]:
+              zips.sort(key=lambda p: (30000000000 if "my_ai_v17" in p.lower() else 0) + os.path.getmtime(p), reverse=True)
+              for old_z in zips[1:]:
                   subprocess.run(["git", "rm", "-f", "--ignore-unmatch", old_z], check=False)
                   if os.path.exists(old_z): os.remove(old_z)
               if subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True).stdout.strip():
                   branch = os.environ.get("GITHUB_REF_NAME") or "main"
                   subprocess.run(["git", "config", "user.name", "github-actions[bot]"], check=True)
                   subprocess.run(["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"], check=True)
-                  subprocess.run(["git", "commit", "-m", f"chore: keep only {keep} [skip ci]"], check=True)
+                  subprocess.run(["git", "commit", "-m", f"chore: keep only {zips[0]} [skip ci]"], check=True)
                   subprocess.run(["git", "push", "origin", f"HEAD:{branch}"], check=False)
           EOF
-
-      - name: Clean Artifacts & Create My-Ai V16 Release (Preserve All Older Releases!)
+      - name: Create Versioned My-Ai V17 Release
         id: prep
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -50,48 +43,30 @@ jobs:
           RUN_NO: ${{ github.run_number }}
         run: |
           set -e
-          python3 - << 'EOF'
-          import json, os, urllib.request
-          tok, repo = os.environ.get("GH_TOKEN", ""), os.environ.get("REPO", "")
-          hdrs = {"Authorization": f"Bearer {tok}", "Accept": "application/vnd.github+json"}
-          try:
-              req = urllib.request.Request(f"https://api.github.com/repos/{repo}/actions/artifacts?per_page=100", headers=hdrs)
-              with urllib.request.urlopen(req, timeout=15) as r:
-                  for a in json.loads(r.read().decode("utf-8", "replace")).get("artifacts", []):
-                      aid = a.get("id")
-                      if aid:
-                          dreq = urllib.request.Request(f"https://api.github.com/repos/{repo}/actions/artifacts/{aid}", headers=hdrs, method="DELETE")
-                          try: urllib.request.urlopen(dreq, timeout=10)
-                          except Exception: pass
-          except Exception:
-              pass
-          EOF
-
-          TAG="my-ai-v16-${RUN_NO}"
-          NOTES="### My-Ai V16 Suite (Mail Studio Dual-Card Floating Box + Separate Firebase DB + Shizuku Turbo + Litho Input Fix)
-          - **Dedicated Creator Cloud**: \`https://my-apps-key-default-rtdb.firebaseio.com\`
-          - **4 Non-Conflicting Signed APKs**:
-            - \`AD_AI_Pro_Signed.apk\` (\`AD AI Pro\` — \`com.adaiapps.pro\`)
-            - \`AD_AI_V1_Clean_Cloned_Signed.apk\` (\`AD AI V1\` — \`com.adaiapps.stelv1\`)
-            - \`AD_AI_V2_Ultra_Cloned_Signed.apk\` (\`AD AI V2\` — \`com.adaiapps.stelv2\`)
-            - \`AD_AI_Gemini_Suggested_Cloned_Signed.apk\` (\`AD AI Gemini\` — \`com.adaiapps.gemini\`)
-          - **Standalone Unified Asad Admin V16**: \`Asad_Admin_ADAI.apk\` & \`Asad_Admin_Panel.html\`
+          TAG="my-ai-v17-${RUN_NO}"
+          NOTES="### My-Ai V17 Suite (Zero Missing-Certificate Fix + Original For-Ruby Mail Studio/Admin + Official Shizuku)
+          - **4 Verified Signed AD AI APKs (\`--min-sdk-version 21\`, Uncompressed \`.so\`, Stripped Stamp/JWT + Zipped Backup)**:
+            - \`AD_AI_Pro_Signed.apk\` (\`com.adaiapps.pro\`)
+            - \`AD_AI_V1_Clean_Cloned_Signed.apk\` (\`com.adaiapps.stelv1\`)
+            - \`AD_AI_V2_Ultra_Cloned_Signed.apk\` (\`com.adaiapps.stelv2\`)
+            - \`AD_AI_Gemini_Suggested_Cloned_Signed.apk\` (\`com.adaiapps.gemini\`)
+          - **Original Updatable Apps (For Ruby)**: \`Asad_Admin_For_Ruby.apk\` & \`Mail_Studio_For_Ruby.apk\`
           - **Windows Desktop EXE**: \`AD_AI_Studio_PC.exe\`"
-
           if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
-            gh release edit "$TAG" --repo "$REPO" --title "My-Ai V16 — Mail Studio Dual-Card + Shizuku Turbo (#${RUN_NO})" --notes "$NOTES"
+            gh release edit "$TAG" --repo "$REPO" --title "My-Ai V17 — Verified Certs + Original Mail Studio (For Ruby) (#${RUN_NO})" --notes "$NOTES"
           else
-            gh release create "$TAG" --repo "$REPO" --title "My-Ai V16 — Mail Studio Dual-Card + Shizuku Turbo (#${RUN_NO})" --notes "$NOTES"
+            gh release create "$TAG" --repo "$REPO" --title "My-Ai V17 — Verified Certs + Original Mail Studio (For Ruby) (#${RUN_NO})" --notes "$NOTES"
           fi
           echo "release_tag=$TAG" >> "$GITHUB_OUTPUT"
 
   build-myai-android:
-    needs: [prepare-myai-v16]
+    needs: [prepare-myai-v17]
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       REPO: ${{ github.repository }}
-      RELEASE_TAG: ${{ needs.prepare-myai-v16.outputs.release_tag }}
+      RUN_NO: ${{ github.run_number }}
+      RELEASE_TAG: ${{ needs.prepare-myai-v17.outputs.release_tag }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -100,62 +75,62 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
-      - name: Extract MY_AI_V16 Bundle, Compile Dual-Card DEX & Build All 5 Signed APKs
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.5'
+      - name: Build Original For-Ruby Admin/Studio + All 4 Verified Signed AD AI APKs
         run: |
           set -e
           pip install pillow
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          export ANDROID_HOME="$SDK_ROOT"; export ANDROID_SDK_ROOT="$SDK_ROOT"
+          if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            (yes 2>/dev/null || true) | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
+
           python3 - << 'EOF'
-          import ast, glob, os, zipfile
+          import ast, glob, os, re, zipfile
           zips = [z for z in glob.glob("*.zip") if os.path.isfile(z) and "part" not in z.lower()]
-          def rank(zp):
-              low = zp.lower()
-              bonus = 30000000000 if "my_ai_v16" in low else (10000000000 if "my_ai_v15" in low else 0)
-              return bonus + os.path.getmtime(zp)
-          extracted = False
-          for zp in sorted(zips, key=rank, reverse=True):
+          zips.sort(key=lambda p: (30000000000 if "my_ai_v17" in p.lower() else 0) + os.path.getmtime(p), reverse=True)
+          for zp in zips:
               with zipfile.ZipFile(zp, "r") as zf:
                   if any("build_adai_apk.py" in n for n in zf.namelist()):
-                      print("Extracting MY_AI bundle:", zp)
-                      zf.extractall(".")
-                      extracted = True
-                      break
-          if not extracted:
-              raise SystemExit("ERROR: Upload MY_AI_V16_MAIL_STUDIO_DUAL_BUNDLE.zip to My-Ai repo root!")
+                      print("Extracting MY_AI V17 bundle:", zp)
+                      zf.extractall("."); break
+          run_num = max(1, int(os.environ.get("RUN_NO") or "1"))
+          dyn_vc = 200 + run_num
+          for bg in glob.glob("android_forruby_*/app/build.gradle"):
+              t = open(bg, encoding="utf-8").read()
+              t = re.sub(r"versionCode\s+\d+", f"versionCode {dyn_vc}", t)
+              t = re.sub(r"versionName\s+'[^']+'", f"versionName '1.{dyn_vc}'", t)
+              open(bg, "w", encoding="utf-8").write(t)
           ast.parse(open("scripts/build_adai_apk.py", encoding="utf-8").read())
-          ast.parse(open("scripts/deep_ssl_unpinner.py", encoding="utf-8").read())
-          print("[AST VERIFIED] My-Ai V16 scripts ready!")
           EOF
+
+          mkdir -p /tmp/final_apks
+          for pair in "android_forruby_asad_admin:Asad_Admin_For_Ruby.apk" "android_forruby_mail_studio:Mail_Studio_For_Ruby.apk"; do
+            DIR="${pair%%:*}"; OUT="${pair##*:}"
+            if [ -d "$DIR" ]; then
+              (cd "$DIR" && gradle assembleRelease --no-daemon)
+              APK_BUILT=$(find "$DIR/app/build/outputs/apk" -name "*.apk" | head -n 1)
+              cp "$APK_BUILT" "/tmp/final_apks/$OUT"
+            fi
+          done
 
           curl -fsSL -L -o /tmp/baksmali.jar "https://repo1.maven.org/maven2/org/smali/baksmali/2.5.2/baksmali-2.5.2.jar" ||             curl -fsSL -L -o /tmp/baksmali.jar "https://storage.googleapis.com/r8-releases/raw/main/third_party/smali/baksmali-2.5.2.jar" || true
           curl -fsSL -L -o /tmp/smali.jar "https://repo1.maven.org/maven2/org/smali/smali/2.5.2/smali-2.5.2.jar" ||             curl -fsSL -L -o /tmp/smali.jar "https://storage.googleapis.com/r8-releases/raw/main/third_party/smali/smali-2.5.2.jar" || true
 
-          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           ANDROID_JAR=$(ls -d "$SDK_ROOT"/platforms/android-*/android.jar | sort -V | tail -n 1)
           BUILD_TOOLS=$(ls -d "$SDK_ROOT"/build-tools/* | sort -V | tail -n 1)
-          D8="$BUILD_TOOLS/d8"
-          AAPT2="$BUILD_TOOLS/aapt2"
-          ZIPALIGN="$BUILD_TOOLS/zipalign"
-          APKSIGNER="$BUILD_TOOLS/apksigner"
-          KS_PATH="keystore/asadwatto_v1.jks"
-          KS_PASS="asad1122"
-          KEY_ALIAS="asadwattokey"
+          D8="$BUILD_TOOLS/d8"; APKSIGNER="$BUILD_TOOLS/apksigner"; KS_PATH="keystore/asadwatto_v1.jks"
 
-          mkdir -p out/V1 out/V2 out/GEMINI b_v1 b_v2 b_gm /tmp/adm_build/cls /tmp/final_apks
+          mkdir -p out/V1 out/V2 out/GEMINI b_v1 b_v2 b_gm
           javac -encoding UTF-8 -source 1.8 -target 1.8 -bootclasspath "$ANDROID_JAR" -d b_v1 src_common/com/ad/mod/*.java src_v1_clean/com/ad/mod/*.java
           "$D8" --min-api 24 --lib "$ANDROID_JAR" --output out/V1 $(find b_v1 -name "*.class")
           javac -encoding UTF-8 -source 1.8 -target 1.8 -bootclasspath "$ANDROID_JAR" -d b_v2 src_common/com/ad/mod/*.java src_v2_ultra/com/ad/mod/*.java
           "$D8" --min-api 24 --lib "$ANDROID_JAR" --output out/V2 $(find b_v2 -name "*.class")
           javac -encoding UTF-8 -source 1.8 -target 1.8 -bootclasspath "$ANDROID_JAR" -d b_gm src_common/com/ad/mod/*.java src_v3_gemini/com/ad/mod/*.java
           "$D8" --min-api 24 --lib "$ANDROID_JAR" --output out/GEMINI $(find b_gm -name "*.class")
-
-          "$AAPT2" compile --dir admin_app_src/res -o /tmp/adm_build/res.zip
-          "$AAPT2" link -o /tmp/adm_build/unaligned.apk -I "$ANDROID_JAR" --manifest admin_app_src/AndroidManifest.xml -A admin_app_src/assets /tmp/adm_build/res.zip --java /tmp/adm_build/cls
-          javac -encoding UTF-8 -source 1.8 -target 1.8 -bootclasspath "$ANDROID_JAR" -d /tmp/adm_build/cls $(find /tmp/adm_build/cls admin_app_src/src -name "*.java")
-          "$D8" --min-api 21 --lib "$ANDROID_JAR" --output /tmp/adm_build $(find /tmp/adm_build/cls -name "*.class")
-          (cd /tmp/adm_build && zip -0 unaligned.apk classes.dex)
-          "$ZIPALIGN" -f -p 4 /tmp/adm_build/unaligned.apk /tmp/adm_build/aligned.apk
-          "$APKSIGNER" sign --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true             --ks "$KS_PATH" --ks-key-alias "$KEY_ALIAS" --ks-pass "pass:$KS_PASS" --key-pass "pass:$KS_PASS"             --out /tmp/final_apks/Asad_Admin_ADAI.apk /tmp/adm_build/aligned.apk
-          cp Admin_Panel/AD_AI_Admin_Panel.html /tmp/final_apks/Asad_Admin_Panel.html
 
           python3 - << 'EOF'
           import os, re, shutil, zipfile, subprocess
@@ -190,14 +165,15 @@ jobs:
 
           rm -f /tmp/final_apks/*.idsig
           for apk in /tmp/final_apks/*.apk; do
-            [ -f "$apk" ] && "$APKSIGNER" verify --verbose "$apk" | head -n 5
+            echo "=== Verifying Certificate: $(basename "$apk") ==="
+            "$APKSIGNER" verify --min-sdk-version 21 --verbose "$apk" | head -n 5
           done
+
           python3 - << 'EOF'
           import glob, os, time, subprocess
           repo, tag = os.environ["REPO"], os.environ["RELEASE_TAG"]
           for fpath in sorted(glob.glob("/tmp/final_apks/*")):
-              if not os.path.isfile(fpath) or fpath.endswith(".idsig") or os.path.getsize(fpath) == 0:
-                  continue
+              if not os.path.isfile(fpath) or fpath.endswith(".idsig") or os.path.getsize(fpath) == 0: continue
               fname = os.path.basename(fpath)
               for attempt in range(1, 5):
                   r = subprocess.run(["gh", "release", "upload", tag, fpath, "--clobber", "--repo", repo], capture_output=True, text=True)
@@ -207,17 +183,17 @@ jobs:
                   subprocess.run(["gh", "release", "delete-asset", tag, fname, "--yes", "--repo", repo], check=False)
                   time.sleep(2 * attempt)
               else:
-                  raise SystemExit(f"Upload failed for {fname}")
+                  raise SystemExit(f"Upload failed: {fname}")
           EOF
           gh release edit "$RELEASE_TAG" --latest --repo "$REPO"
 
   build-myai-windows-pc:
-    needs: [prepare-myai-v16]
+    needs: [prepare-myai-v17]
     runs-on: windows-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       REPO: ${{ github.repository }}
-      RELEASE_TAG: ${{ needs.prepare-myai-v16.outputs.release_tag }}
+      RELEASE_TAG: ${{ needs.prepare-myai-v17.outputs.release_tag }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -230,11 +206,8 @@ jobs:
         run: |
           import glob, os, shutil, zipfile, subprocess, sys
           zips = [z for z in glob.glob("*.zip") if os.path.isfile(z) and "part" not in z.lower()]
-          def rank(zp):
-              low = zp.lower()
-              bonus = 30000000000 if "my_ai_v16" in low else (10000000000 if "my_ai_v15" in low else 0)
-              return bonus + os.path.getmtime(zp)
-          for zp in sorted(zips, key=rank, reverse=True):
+          zips.sort(key=lambda p: (30000000000 if "my_ai_v17" in p.lower() else 0) + os.path.getmtime(p), reverse=True)
+          for zp in zips:
               with zipfile.ZipFile(zp, "r") as zf:
                   if any("pc_adai_studio.py" in n for n in zf.namelist()):
                       zf.extractall("."); break
@@ -242,7 +215,6 @@ jobs:
           pc_dir = os.path.abspath("pc_adai_desktop_studio")
           shutil.copy2("Admin_Panel/AD_AI_Admin_Panel.html", os.path.join(pc_dir, "AD_AI_Admin_Panel.html"))
           subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--onefile", "--windowed",
-                          "--name", "AD_AI_Studio_PC", "--add-data", "pc_studio_ui.html;.",
-                          "--add-data", "AD_AI_Admin_Panel.html;.", "--icon", "app_icon.ico", "pc_adai_studio.py"], cwd=pc_dir, check=True)
+                          "--name", "AD_AI_Studio_PC", "--add-data", "pc_studio_ui.html;.", "--add-data", "AD_AI_Admin_Panel.html;.", "--icon", "app_icon.ico", "pc_adai_studio.py"], cwd=pc_dir, check=True)
           exe_out = os.path.join(pc_dir, "dist", "AD_AI_Studio_PC.exe")
           subprocess.run(["gh", "release", "upload", os.environ["RELEASE_TAG"], exe_out, "--clobber", "--repo", os.environ["REPO"]], check=True)
