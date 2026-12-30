@@ -18,23 +18,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
-      - name: Auto-Clean Old Root ZIPs (Keep ONLY MY_AI_V17 Bundle, Keep All Releases Safe!)
-        run: |
-          python3 - << 'EOF'
-          import glob, os, subprocess
-          zips = [z for z in glob.glob("*.zip") if os.path.isfile(z) and "part" not in z.lower()]
-          if len(zips) > 1:
-              zips.sort(key=lambda p: (30000000000 if "my_ai_v17" in p.lower() else 0) + os.path.getmtime(p), reverse=True)
-              for old_z in zips[1:]:
-                  subprocess.run(["git", "rm", "-f", "--ignore-unmatch", old_z], check=False)
-                  if os.path.exists(old_z): os.remove(old_z)
-              if subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True).stdout.strip():
-                  branch = os.environ.get("GITHUB_REF_NAME") or "main"
-                  subprocess.run(["git", "config", "user.name", "github-actions[bot]"], check=True)
-                  subprocess.run(["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"], check=True)
-                  subprocess.run(["git", "commit", "-m", f"chore: keep only {zips[0]} [skip ci]"], check=True)
-                  subprocess.run(["git", "push", "origin", f"HEAD:{branch}"], check=False)
-          EOF
       - name: Create Versioned My-Ai V17 Release
         id: prep
         env:
@@ -82,6 +65,7 @@ jobs:
         run: |
           set -e
           pip install pillow
+          sudo apt-get update -qq && sudo apt-get install -y -qq smali || true
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
           export ANDROID_HOME="$SDK_ROOT"; export ANDROID_SDK_ROOT="$SDK_ROOT"
           if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
@@ -104,6 +88,30 @@ jobs:
               t = re.sub(r"versionCode\s+\d+", f"versionCode {dyn_vc}", t)
               t = re.sub(r"versionName\s+'[^']+'", f"versionName '1.{dyn_vc}'", t)
               open(bg, "w", encoding="utf-8").write(t)
+
+          # Fix 1: Ensure custom Aura permissions rewrite cleanly in build_adai_apk.py
+          if os.path.exists("scripts/build_adai_apk.py"):
+              bt = open("scripts/build_adai_apk.py", encoding="utf-8").read()
+              bt = bt.replace(
+                  "elif orig_base_pkg in norm_p:\n                            s_i = ensure_str(norm_p.replace(orig_base_pkg, target_pkg))\n                        elif JAVA_BASE_PKG in norm_p:",
+                  "elif orig_base_pkg in norm_p:\n                            s_i = ensure_str(norm_p.replace(orig_base_pkg, target_pkg))\n                            a_raw, a_dtype, a_data = s_i, TYPE_STRING, s_i\n                        elif JAVA_BASE_PKG in norm_p:"
+              )
+              ast.parse(bt)
+              open("scripts/build_adai_apk.py", "w", encoding="utf-8").write(bt)
+
+          # Fix 2: Make deep_ssl_unpinner.py use org.jf.baksmali.Main / system baksmali CLI when Maven jar lacks Main-Class!
+          if os.path.exists("scripts/deep_ssl_unpinner.py"):
+              ut = open("scripts/deep_ssl_unpinner.py", encoding="utf-8").read()
+              ut = ut.replace(
+                  '["java", "-Xmx3g", "-jar", baksmali_jar, "d", in_dex, "-o", smali_dir]',
+                  '(["baksmali", "d", in_dex, "-o", smali_dir] if shutil.which("baksmali") else ["java", "-Xmx3g", "-cp", baksmali_jar, "org.jf.baksmali.Main", "d", in_dex, "-o", smali_dir])'
+              ).replace(
+                  '["java", "-Xmx3g", "-jar", smali_jar, "a", smali_dir, "-o", out_dex]',
+                  '(["smali", "a", smali_dir, "-o", out_dex] if shutil.which("smali") else ["java", "-Xmx3g", "-cp", smali_jar, "org.jf.smali.Main", "a", smali_dir, "-o", out_dex])'
+              )
+              ast.parse(ut)
+              open("scripts/deep_ssl_unpinner.py", "w", encoding="utf-8").write(ut)
+
           ast.parse(open("scripts/build_adai_apk.py", encoding="utf-8").read())
           EOF
 
