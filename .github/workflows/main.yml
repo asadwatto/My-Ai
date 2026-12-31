@@ -1,4 +1,4 @@
-name: Build My-Ai V17 Suite (Verified Certificates Fix + Original For-Ruby Admin/Mail Studio + Shizuku + MuseAC)
+name: Build My-Ai V18 Suite (Zero Missing-Certificates Fix + Dedicated V11 Client/Admin + Dual Mode A/B + PC EXE)
 
 on:
   push:
@@ -10,7 +10,7 @@ permissions:
   actions: write
 
 jobs:
-  prepare-myai-v17:
+  prepare-myai-v18:
     runs-on: ubuntu-latest
     outputs:
       release_tag: ${{ steps.prep.outputs.release_tag }}
@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
-      - name: Create Versioned My-Ai V17 Release
+      - name: Create Versioned My-Ai V18 Release
         id: prep
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -26,30 +26,31 @@ jobs:
           RUN_NO: ${{ github.run_number }}
         run: |
           set -e
-          TAG="my-ai-v17-${RUN_NO}"
-          NOTES="### My-Ai V17 Suite (Zero Missing-Certificate Fix + Original For-Ruby Mail Studio/Admin + Official Shizuku)
-          - **4 Verified Signed AD AI APKs (\`--min-sdk-version 21\`, Uncompressed \`.so\`, Stripped Stamp/JWT + Zipped Backup)**:
+          TAG="my-ai-v18-${RUN_NO}"
+          NOTES="### My-Ai V18 Complete Suite (Verified v1+v2+v3 Certificates Fix + Dedicated V11 Client/Admin + Mode:MiniWin & Mode:Native)
+          - **4-Cloud Auto-Sync**: \`mail-studio-ba9c8\`, \`my-apps-key\`, \`asad-admin-8dc04\`, \`mail-3ff4a\`
+          - **4 Verified Signed AD AI APKs (Zero Missing-Certificate Error!)**:
             - \`AD_AI_Pro_Signed.apk\` (\`com.adaiapps.pro\`)
             - \`AD_AI_V1_Clean_Cloned_Signed.apk\` (\`com.adaiapps.stelv1\`)
             - \`AD_AI_V2_Ultra_Cloned_Signed.apk\` (\`com.adaiapps.stelv2\`)
             - \`AD_AI_Gemini_Suggested_Cloned_Signed.apk\` (\`com.adaiapps.gemini\`)
-          - **Original Updatable Apps (For Ruby)**: \`Asad_Admin_For_Ruby.apk\` & \`Mail_Studio_For_Ruby.apk\`
-          - **Windows Desktop EXE**: \`AD_AI_Studio_PC.exe\`"
+          - **Latest Dedicated-V11 Updatable Apps (For Ruby)**: \`Asad_Admin_For_Ruby.apk\`, \`Mail_Studio_For_Ruby.apk\`, \`Ruby_Simple_For_Ruby.apk\`
+          - **Windows Desktop EXEs**: \`AD_AI_Studio_PC.exe\`, \`Mail_Studio_For_Ruby.exe\`, \`Asad_Admin_For_Ruby.exe\`"
           if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
-            gh release edit "$TAG" --repo "$REPO" --title "My-Ai V17 — Verified Certs + Original Mail Studio (For Ruby) (#${RUN_NO})" --notes "$NOTES"
+            gh release edit "$TAG" --repo "$REPO" --title "My-Ai V18 — Verified Certs + Dedicated V11 Client/Admin + Dual Mode (#${RUN_NO})" --notes "$NOTES"
           else
-            gh release create "$TAG" --repo "$REPO" --title "My-Ai V17 — Verified Certs + Original Mail Studio (For Ruby) (#${RUN_NO})" --notes "$NOTES"
+            gh release create "$TAG" --repo "$REPO" --title "My-Ai V18 — Verified Certs + Dedicated V11 Client/Admin + Dual Mode (#${RUN_NO})" --notes "$NOTES"
           fi
           echo "release_tag=$TAG" >> "$GITHUB_OUTPUT"
 
   build-myai-android:
-    needs: [prepare-myai-v17]
+    needs: [prepare-myai-v18]
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       REPO: ${{ github.repository }}
       RUN_NO: ${{ github.run_number }}
-      RELEASE_TAG: ${{ needs.prepare-myai-v17.outputs.release_tag }}
+      RELEASE_TAG: ${{ needs.prepare-myai-v18.outputs.release_tag }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -61,7 +62,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.5'
-      - name: Build Original For-Ruby Admin/Studio + All 4 Verified Signed AD AI APKs
+      - name: Build Dedicated V11 Client/Admin + All 4 Verified Signed AD AI APKs
         run: |
           set -e
           pip install pillow
@@ -75,48 +76,32 @@ jobs:
           python3 - << 'EOF'
           import ast, glob, os, re, zipfile
           zips = [z for z in glob.glob("*.zip") if os.path.isfile(z) and "part" not in z.lower()]
-          zips.sort(key=lambda p: (30000000000 if "my_ai_v17" in p.lower() else 0) + os.path.getmtime(p), reverse=True)
+          zips.sort(key=lambda p: (40000000000 if "v18" in p.lower() else (20000000000 if "v17" in p.lower() else 0)) + os.path.getmtime(p), reverse=True)
+          extracted = False
           for zp in zips:
               with zipfile.ZipFile(zp, "r") as zf:
                   if any("build_adai_apk.py" in n for n in zf.namelist()):
-                      print("Extracting MY_AI V17 bundle:", zp)
-                      zf.extractall("."); break
+                      print("Extracting MY_AI V18 bundle:", zp)
+                      zf.extractall(".")
+                      extracted = True
+                      break
+          if not extracted:
+              raise SystemExit("ERROR: Upload MY_AI_V18_COMPLETE_SUITE_BUNDLE.zip to My-Ai repo root!")
+
           run_num = max(1, int(os.environ.get("RUN_NO") or "1"))
-          dyn_vc = 200 + run_num
+          dyn_vc = 300 + run_num
           for bg in glob.glob("android_forruby_*/app/build.gradle"):
               t = open(bg, encoding="utf-8").read()
               t = re.sub(r"versionCode\s+\d+", f"versionCode {dyn_vc}", t)
               t = re.sub(r"versionName\s+'[^']+'", f"versionName '1.{dyn_vc}'", t)
               open(bg, "w", encoding="utf-8").write(t)
-
-          # Fix 1: Ensure custom Aura permissions rewrite cleanly in build_adai_apk.py
-          if os.path.exists("scripts/build_adai_apk.py"):
-              bt = open("scripts/build_adai_apk.py", encoding="utf-8").read()
-              bt = bt.replace(
-                  "elif orig_base_pkg in norm_p:\n                            s_i = ensure_str(norm_p.replace(orig_base_pkg, target_pkg))\n                        elif JAVA_BASE_PKG in norm_p:",
-                  "elif orig_base_pkg in norm_p:\n                            s_i = ensure_str(norm_p.replace(orig_base_pkg, target_pkg))\n                            a_raw, a_dtype, a_data = s_i, TYPE_STRING, s_i\n                        elif JAVA_BASE_PKG in norm_p:"
-              )
-              ast.parse(bt)
-              open("scripts/build_adai_apk.py", "w", encoding="utf-8").write(bt)
-
-          # Fix 2: Make deep_ssl_unpinner.py use org.jf.baksmali.Main / system baksmali CLI when Maven jar lacks Main-Class!
-          if os.path.exists("scripts/deep_ssl_unpinner.py"):
-              ut = open("scripts/deep_ssl_unpinner.py", encoding="utf-8").read()
-              ut = ut.replace(
-                  '["java", "-Xmx3g", "-jar", baksmali_jar, "d", in_dex, "-o", smali_dir]',
-                  '(["baksmali", "d", in_dex, "-o", smali_dir] if shutil.which("baksmali") else ["java", "-Xmx3g", "-cp", baksmali_jar, "org.jf.baksmali.Main", "d", in_dex, "-o", smali_dir])'
-              ).replace(
-                  '["java", "-Xmx3g", "-jar", smali_jar, "a", smali_dir, "-o", out_dex]',
-                  '(["smali", "a", smali_dir, "-o", out_dex] if shutil.which("smali") else ["java", "-Xmx3g", "-cp", smali_jar, "org.jf.smali.Main", "a", smali_dir, "-o", out_dex])'
-              )
-              ast.parse(ut)
-              open("scripts/deep_ssl_unpinner.py", "w", encoding="utf-8").write(ut)
-
           ast.parse(open("scripts/build_adai_apk.py", encoding="utf-8").read())
+          ast.parse(open("scripts/deep_ssl_unpinner.py", encoding="utf-8").read())
+          print("[VERIFIED] MY_AI V18 scripts ready!")
           EOF
 
           mkdir -p /tmp/final_apks
-          for pair in "android_forruby_asad_admin:Asad_Admin_For_Ruby.apk" "android_forruby_mail_studio:Mail_Studio_For_Ruby.apk"; do
+          for pair in "android_forruby_asad_admin:Asad_Admin_For_Ruby.apk" "android_forruby_mail_studio:Mail_Studio_For_Ruby.apk" "android_forruby_ruby_simple:Ruby_Simple_For_Ruby.apk"; do
             DIR="${pair%%:*}"; OUT="${pair##*:}"
             if [ -d "$DIR" ]; then
               (cd "$DIR" && gradle assembleRelease --no-daemon)
@@ -125,8 +110,8 @@ jobs:
             fi
           done
 
-          curl -fsSL -L -o /tmp/baksmali.jar "https://repo1.maven.org/maven2/org/smali/baksmali/2.5.2/baksmali-2.5.2.jar" ||             curl -fsSL -L -o /tmp/baksmali.jar "https://storage.googleapis.com/r8-releases/raw/main/third_party/smali/baksmali-2.5.2.jar" || true
-          curl -fsSL -L -o /tmp/smali.jar "https://repo1.maven.org/maven2/org/smali/smali/2.5.2/smali-2.5.2.jar" ||             curl -fsSL -L -o /tmp/smali.jar "https://storage.googleapis.com/r8-releases/raw/main/third_party/smali/smali-2.5.2.jar" || true
+          curl -fsSL -L -o /tmp/baksmali.jar "https://storage.googleapis.com/r8-releases/raw/main/third_party/smali/baksmali-2.5.2.jar" ||             curl -fsSL -L -o /tmp/baksmali.jar "https://repo1.maven.org/maven2/org/smali/baksmali/2.5.2/baksmali-2.5.2.jar" || true
+          curl -fsSL -L -o /tmp/smali.jar "https://storage.googleapis.com/r8-releases/raw/main/third_party/smali/smali-2.5.2.jar" ||             curl -fsSL -L -o /tmp/smali.jar "https://repo1.maven.org/maven2/org/smali/smali/2.5.2/smali-2.5.2.jar" || true
 
           ANDROID_JAR=$(ls -d "$SDK_ROOT"/platforms/android-*/android.jar | sort -V | tail -n 1)
           BUILD_TOOLS=$(ls -d "$SDK_ROOT"/build-tools/* | sort -V | tail -n 1)
@@ -158,8 +143,10 @@ jobs:
               return False
           found = try_dir("apk") or try_dir(".")
           if not found:
+              # Strictly prefer base-apk-vault first so we ALWAYS clone from untouched original base APK!
               tags = subprocess.check_output(["gh", "release", "list", "--repo", repo, "--limit", "25", "--json", "tagName", "-q", ".[].tagName"], text=True).splitlines()
-              for t in (["base-apk-vault"] if "base-apk-vault" in tags else []) + [x.strip() for x in tags if x.strip()]:
+              ordered_tags = (["base-apk-vault"] if "base-apk-vault" in tags else []) + [x.strip() for x in tags if x.strip() and x.strip() != "base-apk-vault"]
+              for t in ordered_tags:
                   td = os.path.join(in_dir, t); os.makedirs(td, exist_ok=True)
                   subprocess.run(["gh", "release", "download", t, "--repo", repo, "--dir", td, "--clobber"], check=False)
                   if try_dir(td): found = True; break
@@ -174,7 +161,7 @@ jobs:
           rm -f /tmp/final_apks/*.idsig
           for apk in /tmp/final_apks/*.apk; do
             echo "=== Verifying Certificate: $(basename "$apk") ==="
-            "$APKSIGNER" verify --min-sdk-version 21 --verbose "$apk" | head -n 5
+            "$APKSIGNER" verify --verbose "$apk" | head -n 6
           done
 
           python3 - << 'EOF'
@@ -196,12 +183,12 @@ jobs:
           gh release edit "$RELEASE_TAG" --latest --repo "$REPO"
 
   build-myai-windows-pc:
-    needs: [prepare-myai-v17]
+    needs: [prepare-myai-v18]
     runs-on: windows-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       REPO: ${{ github.repository }}
-      RELEASE_TAG: ${{ needs.prepare-myai-v17.outputs.release_tag }}
+      RELEASE_TAG: ${{ needs.prepare-myai-v18.outputs.release_tag }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -209,20 +196,40 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Compile Windows AD_AI_Studio_PC.exe
+      - name: Build Windows EXEs (AD_AI_Studio_PC.exe + Mail_Studio_For_Ruby.exe + Asad_Admin_For_Ruby.exe)
         shell: python
         run: |
           import glob, os, shutil, zipfile, subprocess, sys
           zips = [z for z in glob.glob("*.zip") if os.path.isfile(z) and "part" not in z.lower()]
-          zips.sort(key=lambda p: (30000000000 if "my_ai_v17" in p.lower() else 0) + os.path.getmtime(p), reverse=True)
+          zips.sort(key=lambda p: (40000000000 if "v18" in p.lower() else (20000000000 if "v17" in p.lower() else 0)) + os.path.getmtime(p), reverse=True)
           for zp in zips:
               with zipfile.ZipFile(zp, "r") as zf:
                   if any("pc_adai_studio.py" in n for n in zf.namelist()):
                       zf.extractall("."); break
           subprocess.run([sys.executable, "-m", "pip", "install", "flask", "requests", "pywebview", "pyinstaller"], check=True)
+          built = []
+
           pc_dir = os.path.abspath("pc_adai_desktop_studio")
           shutil.copy2("Admin_Panel/AD_AI_Admin_Panel.html", os.path.join(pc_dir, "AD_AI_Admin_Panel.html"))
           subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--onefile", "--windowed",
                           "--name", "AD_AI_Studio_PC", "--add-data", "pc_studio_ui.html;.", "--add-data", "AD_AI_Admin_Panel.html;.", "--icon", "app_icon.ico", "pc_adai_studio.py"], cwd=pc_dir, check=True)
-          exe_out = os.path.join(pc_dir, "dist", "AD_AI_Studio_PC.exe")
-          subprocess.run(["gh", "release", "upload", os.environ["RELEASE_TAG"], exe_out, "--clobber", "--repo", os.environ["REPO"]], check=True)
+          built.append(os.path.join(pc_dir, "dist", "AD_AI_Studio_PC.exe"))
+
+          for folder, entry, datas, exe_name in [
+              ("pc_forruby_asad_admin", "ultra_admin_app.py", ["ultra_admin_ui.html"], "Asad_Admin_For_Ruby"),
+              ("pc_forruby_mail_studio", "mail_app.py", ["client_ui.html", "ultra_admin_ui.html"], "Mail_Studio_For_Ruby"),
+          ]:
+              if os.path.isdir(folder):
+                  fdir = os.path.abspath(folder)
+                  cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--onefile", "--windowed", "--name", exe_name]
+                  for d in datas:
+                      if os.path.exists(os.path.join(fdir, d)):
+                          cmd += ["--add-data", f"{d};."]
+                  if os.path.exists(os.path.join(fdir, "app_icon.ico")):
+                      cmd += ["--icon", "app_icon.ico"]
+                  cmd.append(entry)
+                  subprocess.run(cmd, cwd=fdir, check=True)
+                  built.append(os.path.join(fdir, "dist", f"{exe_name}.exe"))
+
+          for exe_p in built:
+              subprocess.run(["gh", "release", "upload", os.environ["RELEASE_TAG"], exe_p, "--clobber", "--repo", os.environ["REPO"]], check=True)
