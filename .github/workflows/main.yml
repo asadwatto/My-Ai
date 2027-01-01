@@ -60,20 +60,19 @@ jobs:
         with:
           gradle-version: '8.5'
 
-      - name: Extract Bundle, Apply V20 Upgrades & Build All Signed APKs
+      - name: Install Tools & Accept SDK Licenses
         run: |
           set -eo pipefail
           python3 -m pip install --upgrade pip pillow
           sudo apt-get update -qq && sudo apt-get install -y -qq smali zip unzip || true
-
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
-          export ANDROID_HOME="$SDK_ROOT"
-          export ANDROID_SDK_ROOT="$SDK_ROOT"
           if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
             (yes 2>/dev/null || true) | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
           fi
 
-          cat << 'PYEOF' > /tmp/patch_myai_v20.py
+      - name: Extract Bundle & Pack V20 Suite ZIP
+        shell: python3 {0}
+        run: |
           import ast, glob, os, re, zipfile
 
           zips = [z for z in glob.glob("*.zip") if os.path.isfile(z) and "part" not in z.lower()]
@@ -127,9 +126,13 @@ jobs:
                               fp = os.path.join(r, f)
                               bz.write(fp, fp)
           print("[OK] Packed MY_AI_V20_COMPLETE_SUITE_BUNDLE.zip")
-          PYEOF
-          sed -i 's/^          //' /tmp/patch_myai_v20.py
-          python3 /tmp/patch_myai_v20.py
+
+      - name: Build Dedicated APKs & Compile DEX Engines
+        run: |
+          set -eo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          export ANDROID_HOME="$SDK_ROOT"
+          export ANDROID_SDK_ROOT="$SDK_ROOT"
 
           for pair in "android_forruby_asad_admin:Asad_Admin_For_Ruby.apk" "android_forruby_mail_studio:Mail_Studio_For_Ruby.apk" "android_forruby_ruby_simple:Ruby_Simple_For_Ruby.apk"; do
             DIR="${pair%%:*}"
@@ -155,8 +158,6 @@ jobs:
           ANDROID_JAR=$(ls -d "$SDK_ROOT"/platforms/android-*/android.jar | sort -V | tail -n 1)
           BUILD_TOOLS=$(ls -d "$SDK_ROOT"/build-tools/* | sort -V | tail -n 1)
           D8="$BUILD_TOOLS/d8"
-          APKSIGNER="$BUILD_TOOLS/apksigner"
-          KS_PATH="keystore/asadwatto_v1.jks"
 
           mkdir -p out/V1 out/V2 out/GEMINI b_v1 b_v2 b_gm
           javac -encoding UTF-8 -source 1.8 -target 1.8 -bootclasspath "$ANDROID_JAR" -d b_v1 src_common/com/ad/mod/*.java src_v1_clean/com/ad/mod/*.java
@@ -166,7 +167,9 @@ jobs:
           javac -encoding UTF-8 -source 1.8 -target 1.8 -bootclasspath "$ANDROID_JAR" -d b_gm src_common/com/ad/mod/*.java src_v3_gemini/com/ad/mod/*.java
           "$D8" --min-api 24 --lib "$ANDROID_JAR" --output out/GEMINI $(find b_gm -name "*.class")
 
-          cat << 'PYEOF' > /tmp/fetch_base_myai.py
+      - name: Fetch Base APK From Vault Or Releases
+        shell: python3 {0}
+        run: |
           import os, re, shutil, subprocess, zipfile
 
           repo = os.environ["REPO"]
@@ -195,10 +198,10 @@ jobs:
                   reverse=True
               )
               for cand in apks:
-                  if "pro" in os.path.basename(cand).lower() or "base" in os.path.basename(cand).lower() or "clean" in os.path.basename(cand).lower():
-                      if zipfile.is_zipfile(cand):
-                          shutil.copy2(cand, out_base)
-                          return True
+                  nm = os.path.basename(cand).lower()
+                  if ("pro" in nm or "base" in nm or "clean" in nm) and zipfile.is_zipfile(cand):
+                      shutil.copy2(cand, out_base)
+                      return True
               if apks and zipfile.is_zipfile(apks[0]):
                   shutil.copy2(apks[0], out_base)
                   return True
@@ -219,9 +222,14 @@ jobs:
                       break
                   shutil.rmtree(td, ignore_errors=True)
           print("BASE_FOUND=", found)
-          PYEOF
-          sed -i 's/^          //' /tmp/fetch_base_myai.py
-          python3 /tmp/fetch_base_myai.py
+
+      - name: Build Cloned Signed APKs & Verify Certificates
+        run: |
+          set -eo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          BUILD_TOOLS=$(ls -d "$SDK_ROOT"/build-tools/* | sort -V | tail -n 1)
+          APKSIGNER="$BUILD_TOOLS/apksigner"
+          KS_PATH="keystore/asadwatto_v1.jks"
 
           if [ -f "/tmp/base_clean.apk" ]; then
             export ADAI_KS_PASS="asad1122"
@@ -231,7 +239,7 @@ jobs:
             export SMALI_JAR="/tmp/smali.jar"
             python3 scripts/build_adai_apk.py "/tmp/base_clean.apk" "out/V1/classes.dex" "out/V2/classes.dex" "/tmp/final_apks" "$BUILD_TOOLS" "$KS_PATH"
           else
-            echo "WARNING: Base APK not found in releases; uploading Dedicated Client/Admin APKs + Bundle ZIP."
+            echo "WARNING: Base APK not found; continuing with Dedicated APKs + Bundle ZIP."
           fi
 
           rm -f /tmp/final_apks/*.idsig
@@ -242,7 +250,9 @@ jobs:
             fi
           done
 
-          cat << 'PYEOF' > /tmp/upload_myai_assets.py
+      - name: Upload All APKs & Bundle ZIP To Release
+        shell: python3 {0}
+        run: |
           import glob, os, subprocess, time
 
           repo = os.environ["REPO"]
@@ -262,10 +272,7 @@ jobs:
                   time.sleep(2 * attempt)
               else:
                   raise SystemExit(f"Upload failed: {fname}")
-          PYEOF
-          sed -i 's/^          //' /tmp/upload_myai_assets.py
-          python3 /tmp/upload_myai_assets.py
-          gh release edit "$RELEASE_TAG" --latest --repo "$REPO"
+          subprocess.run(["gh", "release", "edit", tag, "--latest", "--repo", repo], check=False)
 
   build-myai-windows-pc:
     needs: [prepare-myai-release]
