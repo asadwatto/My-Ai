@@ -1,8 +1,10 @@
-name: Build My-Ai V20 Suite (Verified Certificates + Dual Lock + Admin 1st/2nd Mail + In-App Muse + Full Release ZIP)
+name: Build My-Ai V20 Complete Suite (All APKs + Verified Certs + Dual Lock + PC EXEs)
 
 on:
   push:
-    branches: [ "*" ]
+    branches:
+      - main
+      - master
   workflow_dispatch:
 
 permissions:
@@ -10,7 +12,7 @@ permissions:
   actions: write
 
 jobs:
-  prepare-myai-v20:
+  prepare-myai-release:
     runs-on: ubuntu-latest
     outputs:
       release_tag: ${{ steps.prep.outputs.release_tag }}
@@ -26,71 +28,73 @@ jobs:
           REPO: ${{ github.repository }}
           RUN_NO: ${{ github.run_number }}
         run: |
-          set -eo pipefail
+          set -e
           TAG="my-ai-v20-${RUN_NO}"
-          NOTES="### My-Ai V20 — Verified Certificates + Dual Lock (App + PiP) + Admin 1st/2nd Mail + In-App Muse
-          - **Full Ready Bundle ZIP**: \`MY_AI_V20_COMPLETE_SUITE_BUNDLE.zip\`
-          - **4 Verified Signed AD AI APKs**: \`AD_AI_Pro_Signed.apk\`, \`AD_AI_V1_Clean_Cloned_Signed.apk\`, \`AD_AI_V2_Ultra_Cloned_Signed.apk\`, \`AD_AI_Gemini_Suggested_Cloned_Signed.apk\`
-          - **Separate Dual Locks**: App Open Lock (\`key\`) + Separate PiP Floating Mail Password (\`pip_lock_pass\`)
-          - **Combined In-App Muse Mini-Window & Zero-Exit In-Place Reset**"
-
+          NOTES="My-Ai V20 Complete Suite (#${RUN_NO}) - All Verified Signed APKs + Dedicated Client/Admin APKs + Windows EXEs + Full V20 Bundle ZIP"
           if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
-            gh release edit "$TAG" --repo "$REPO" --title "My-Ai V20 — Verified Certs + Dual Lock + In-App Muse (#${RUN_NO})" --notes "$NOTES"
+            gh release edit "$TAG" --repo "$REPO" --title "My-Ai V20 Complete Suite — All APKs & EXEs (#${RUN_NO})" --notes "$NOTES"
           else
-            gh release create "$TAG" --repo "$REPO" --title "My-Ai V20 — Verified Certs + Dual Lock + In-App Muse (#${RUN_NO})" --notes "$NOTES"
+            gh release create "$TAG" --repo "$REPO" --title "My-Ai V20 Complete Suite — All APKs & EXEs (#${RUN_NO})" --notes "$NOTES"
           fi
           echo "release_tag=$TAG" >> "$GITHUB_OUTPUT"
 
   build-myai-android:
-    needs: [prepare-myai-v20]
+    needs: [prepare-myai-release]
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       REPO: ${{ github.repository }}
       RUN_NO: ${{ github.run_number }}
-      RELEASE_TAG: ${{ needs.prepare-myai-v20.outputs.release_tag }}
+      RELEASE_TAG: ${{ needs.prepare-myai-release.outputs.release_tag }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
+
       - uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.5'
 
-      - name: Upgrade My-Ai to V20, Pack Full V20 ZIP & Build All Verified Signed APKs
+      - name: Extract Bundle, Apply V20 Upgrades & Build All Signed APKs
         run: |
           set -eo pipefail
-          pip install pillow
-          sudo apt-get update -qq && sudo apt-get install -y -qq smali || true
+          python3 -m pip install --upgrade pip pillow
+          sudo apt-get update -qq && sudo apt-get install -y -qq smali zip unzip || true
 
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
-          export ANDROID_HOME="$SDK_ROOT"; export ANDROID_SDK_ROOT="$SDK_ROOT"
+          export ANDROID_HOME="$SDK_ROOT"
+          export ANDROID_SDK_ROOT="$SDK_ROOT"
           if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
             (yes 2>/dev/null || true) | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
           fi
 
-          python3 - << 'EOF'
-          import ast, glob, os, re, shutil, zipfile
+          cat << 'PYEOF' > /tmp/patch_myai_v20.py
+          import ast, glob, os, re, zipfile
 
           zips = [z for z in glob.glob("*.zip") if os.path.isfile(z) and "part" not in z.lower()]
-          zips.sort(key=lambda p: (80000000000 if "v20" in p.lower() else (60000000000 if "v18" in p.lower() else 10000000000)) + os.path.getmtime(p), reverse=True)
+          zips.sort(key=lambda p: (90000000000 if "v20" in p.lower() else (60000000000 if "v18" in p.lower() else (30000000000 if "v17" in p.lower() else 0))) + os.path.getmtime(p), reverse=True)
           extracted = False
           for zp in zips:
-              with zipfile.ZipFile(zp, "r") as zf:
-                  if any("build_adai_apk.py" in n for n in zf.namelist()):
-                      print("Extracting full MY_AI bundle:", zp)
-                      zf.extractall(".")
-                      extracted = True
-                      break
-          if not extracted:
-              raise SystemExit("ERROR: Upload MY_AI_V18_COMPLETE_SUITE_BUNDLE.zip from Google Drive to repo root!")
+              try:
+                  with zipfile.ZipFile(zp, "r") as zf:
+                      if any("build_adai_apk.py" in n for n in zf.namelist()):
+                          print("[EXTRACTING]", zp)
+                          zf.extractall(".")
+                          extracted = True
+                          break
+              except Exception as e:
+                  print("Skip zip:", zp, e)
+
+          if not extracted and not os.path.exists("scripts/build_adai_apk.py"):
+              raise SystemExit("ERROR: MY_AI_V18_COMPLETE_SUITE_BUNDLE.zip not found in repo root!")
 
           run_num = max(1, int(os.environ.get("RUN_NO") or "1"))
-          dyn_vc = 550 + run_num
+          dyn_vc = 600 + run_num
           for bg in glob.glob("android_forruby_*/app/build.gradle"):
               t = open(bg, encoding="utf-8").read()
               t = re.sub(r"versionCode\s+\d+", f"versionCode {dyn_vc}", t)
@@ -99,252 +103,17 @@ jobs:
 
           if os.path.exists("scripts/build_adai_apk.py"):
               bt = open("scripts/build_adai_apk.py", encoding="utf-8").read()
-              bt = bt.replace('or fn == "META-INF/MANIFEST.MF"', 'or fn.startswith("META-INF/") or fn == "stamp-cert-sha256" or "code_transparency" in fn')
-              ast.parse(bt)
-              open("scripts/build_adai_apk.py", "w", encoding="utf-8").write(bt)
-
-          def find_method_span(src, sig):
-              start = src.find(sig)
-              if start == -1: return None
-              i = src.find("{", start)
-              if i == -1: return None
-              depth, n = 0, len(src)
-              in_s = in_c = in_lc = in_bc = False
-              while i < n:
-                  c = src[i]
-                  nx = src[i+1] if i+1 < n else ""
-                  if in_lc:
-                      if c == "\n": in_lc = False
-                  elif in_bc:
-                      if c == "*" and nx == "/": in_bc = False; i += 1
-                  elif in_s:
-                      if c == "\\": i += 1
-                      elif c == '"': in_s = False
-                  elif in_c:
-                      if c == "\\": i += 1
-                      elif c == "'": in_c = False
-                  else:
-                      if c == "/" and nx == "/": in_lc = True; i += 1
-                      elif c == "/" and nx == "*": in_bc = True; i += 1
-                      elif c == '"': in_s = True
-                      elif c == "'": in_c = True
-                      elif c == "{": depth += 1
-                      elif c == "}":
-                          depth -= 1
-                          if depth == 0: return (start, i + 1)
-                  i += 1
-              return None
-
-          def replace_method(src, sig, new_code):
-              sp = find_method_span(src, sig)
-              return (src[:sp[0]] + new_code + src[sp[1]:]) if sp else src
-
-          NEW_GEN_MAIL_V20 = r'''
-    private String slot1Provider = "ruby";
-    private String slot1Domain = "gemail.cfd";
-    private String slot2Provider = "baba";
-    private String slot2Domain = "downloaderbaba.com";
-    private boolean requirePipLock = false;
-    private String expectedPipPass = "";
-    private String enteredPipPass = "";
-
-    private boolean isPipMailUnlocked() {
-        if (localMasterUnlocked) return true;
-        if (!requirePipLock || expectedPipPass == null || expectedPipPass.trim().isEmpty()) return true;
-        return expectedPipPass.trim().equals(enteredPipPass != null ? enteredPipPass.trim() : "");
-    }
-
-    private void openPipPasswordUnlockDialog(final Activity activity) {
-        if (activity == null || activity.isFinishing()) return;
-        LinearLayout card = new LinearLayout(activity);
-        final android.app.Dialog dlg = createOledCardDialog(activity, card);
-        TextView ttl = new TextView(activity);
-        ttl.setText("\uD83D\uDD12 Unlock PiP Mail Box");
-        ttl.setTextColor(Color.parseColor("#FACC15"));
-        ttl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-        ttl.setTypeface(Typeface.DEFAULT_BOLD);
-        card.addView(ttl);
-        final EditText pinEt = makeOledInput(activity, "", "Enter Admin PiP Password (PIP-XXXX)");
-        card.addView(pinEt);
-        TextView unlB = createChip(activity, "\u2713 Unlock PiP Mail", "#065F46", "#34D399");
-        unlB.setPadding(dp(activity, 14), dp(activity, 9), dp(activity, 14), dp(activity, 9));
-        unlB.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                String inp = pinEt.getText().toString().trim();
-                if (MASTER_UNLOCK_PASS.equals(inp) || (expectedPipPass != null && expectedPipPass.trim().equalsIgnoreCase(inp))) {
-                    enteredPipPass = expectedPipPass != null && !expectedPipPass.isEmpty() ? expectedPipPass.trim() : inp;
-                    app.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit().putString("entered_pip_pass", enteredPipPass).apply();
-                    dlg.dismiss();
-                    if (!activity.isFinishing()) {
-                        ViewGroup r = (ViewGroup) activity.getWindow().getDecorView();
-                        View old = r.findViewWithTag(HUD_TAG);
-                        if (old != null) r.removeView(old);
-                        buildUnifiedHudBox(activity, r);
-                    }
-                } else {
-                    Toast.makeText(app, "Invalid PiP Password!", Toast.LENGTH_SHORT).show();
-                }
-            }
-        });
-        card.addView(unlB);
-        dlg.show();
-    }
-
-    private String generateAsadAdminDeterministicMail(String provOrSlot, int seqNumberDirect) {
-        boolean isSecondSlot = "baba".equalsIgnoreCase(provOrSlot) || "slot2".equalsIgnoreCase(provOrSlot);
-        String effProv = isSecondSlot ? slot2Provider : slot1Provider;
-        String effDom = isSecondSlot ? slot2Domain : slot1Domain;
-        synchronized (asadCustomMails) {
-            if (!asadCustomMails.isEmpty()) {
-                String rawEntry = asadCustomMails.get(Math.max(0, (seqNumberDirect - 1) % asadCustomMails.size()));
-                if (rawEntry.contains("|")) {
-                    String[] pts = rawEntry.split("\\|");
-                    if (pts.length >= 2) return isSecondSlot ? pts[1].trim() : pts[0].trim();
-                }
-                List<String> fl = new ArrayList<String>();
-                for (int i = 0; i < asadCustomMails.size(); i++) {
-                    String cm = asadCustomMails.get(i).trim();
-                    boolean isB = cm.toLowerCase(Locale.US).endsWith("@downloaderbaba.com");
-                    if ("baba".equalsIgnoreCase(effProv) && isB) fl.add(cm);
-                    else if (!"baba".equalsIgnoreCase(effProv) && !isB) fl.add(cm);
-                }
-                if (!fl.isEmpty()) return fl.get(Math.max(0, (seqNumberDirect - 1) % fl.size()));
-            }
-        }
-        String dom = (effDom != null && effDom.contains(".")) ? effDom.trim().toLowerCase(Locale.US) : ("baba".equalsIgnoreCase(effProv) ? "downloaderbaba.com" : "gemail.cfd");
-        int seqNum = Math.max(1, seqNumberDirect);
-        String cleanPre = asadPrefix != null ? asadPrefix.trim().toLowerCase(Locale.US).replaceAll("[^a-z0-9._-]", "") : "";
-        if (cleanPre.length() > 0) return cleanPre + seqNum + "@" + dom;
-        try {
-            String alphabet = "abcdefghjkmnpqrstuvwxyz23456789";
-            String upKey = (asadAdminKey != null && asadAdminKey.trim().length() > 0) ? asadAdminKey.trim().toUpperCase(Locale.US) : "ASAD";
-            Mac mac = Mac.getInstance("HmacSHA256");
-            mac.init(new SecretKeySpec("PreloadV4_6023".getBytes("UTF-8"), "HmacSHA256"));
-            byte[] dig = mac.doFinal((upKey + "_" + effProv.toLowerCase(Locale.US) + "_" + seqNum).getBytes("UTF-8"));
-            StringBuilder cs = new StringBuilder(6);
-            for (int j = 0; j < 6; j++) cs.append(alphabet.charAt((dig[j] & 0xFF) % alphabet.length()));
-            return cs.toString() + seqNum + "@" + dom;
-        } catch (Throwable t) {
-            return "farooq" + seqNum + "@" + dom;
-        }
-    }'''
-
-          NEW_RESET_V20 = r'''
-    public void fastAuthOnlyClearData(final Activity activity, boolean accountCompleted) {
-        if (resetInProgress) return;
-        resetInProgress = true;
-        try {
-            if (accountCompleted) {
-                completedCount++; loopsDoneThisRun++;
-                String finalMail = secondEmail.length() > 0 ? secondEmail : primaryEmail;
-                if (finalMail.length() > 0) recordCompletedAccountEverywhere(finalMail, activePass, activeDobLabel, primaryEmail);
-                rubyCurSeq++; babaCurSeq++;
-                if (targetLoopsMax > 0 && loopsDoneThisRun >= targetLoopsMax) ultraAuto = false;
-            }
-            signedInConfirmed = false; secondEmailAdded = false; directAcLaunchedThisSession = false;
-            dobSetOnceThisSession = false; deleteStageMutex = 0; deletePasswordSubmitted = false;
-            deleteRowClickedOnce = false; deleteConfirmClickedOnce = false;
-            lastPastedEmail = ""; lastPastedOtp = ""; freshFetchedOtp = ""; freshOtpOwnerEmail = "";
-
-            rollSessionIdentity();
-            primaryEmail = generateAsadAdminDeterministicMail("slot1", rubyCurSeq);
-            secondEmail = generateAsadAdminDeterministicMail("slot2", babaCurSeq);
-            savePrefs();
-
-            try {
-                android.webkit.CookieManager cm = android.webkit.CookieManager.getInstance();
-                cm.removeAllCookies(null); cm.flush();
-                android.webkit.WebStorage.getInstance().deleteAllData();
-            } catch (Throwable ignored) {}
-
-            File dataDir = new File(app.getApplicationInfo().dataDir);
-            File spDir = new File(dataDir, "shared_prefs");
-            if (spDir.exists() && spDir.isDirectory()) {
-                File[] spFiles = spDir.listFiles();
-                if (spFiles != null) {
-                    for (int i = 0; i < spFiles.length; i++) {
-                        String fn = spFiles[i].getName();
-                        if (!fn.equals(PREF_NAME + ".xml") && fn.endsWith(".xml")) {
-                            try { app.getSharedPreferences(fn.substring(0, fn.length() - 4), Context.MODE_PRIVATE).edit().clear().commit(); } catch (Throwable ignored) {}
-                            try { spFiles[i].delete(); } catch (Throwable ignored) {}
-                        }
-                    }
-                }
-            }
-            String[] wipeDirs = {"databases", "files", "cache", "app_webview", "no_backup"};
-            for (int d = 0; d < wipeDirs.length; d++) deleteDirContentsSafe(new File(dataDir, wipeDirs[d]));
-
-            Intent launch = app.getPackageManager().getLaunchIntentForPackage(app.getPackageName());
-            if (launch == null && activity != null) launch = new Intent(activity, activity.getClass());
-            if (launch != null) {
-                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NO_ANIMATION);
-                if (activity != null && !activity.isFinishing()) {
-                    activity.startActivity(launch);
-                    try { activity.overridePendingTransition(0, 0); } catch (Throwable ignored) {}
-                } else {
-                    app.startActivity(launch);
-                }
-            }
-        } catch (Throwable ignored) {
-        } finally {
-            handler.postDelayed(new Runnable() { @Override public void run() { resetInProgress = false; refreshHudLabels(); } }, 1100L);
-        }
-    }
-    private void deleteDirContentsSafe(File dir) {
-        if (dir == null || !dir.exists()) return;
-        File[] files = dir.listFiles();
-        if (files != null) {
-            for (int i = 0; i < files.length; i++) {
-                if (files[i].isDirectory()) deleteDirContentsSafe(files[i]);
-                try { files[i].delete(); } catch (Throwable ignored) {}
-            }
-        }
-    }'''
-
-          for jf in glob.glob("src_v*/com/ad/mod/AdUltraEngine.java"):
-              src = open(jf, encoding="utf-8").read()
-              if "slot1Provider" not in src:
-                  src = src.replace(
-                      'this.customPass = sp.getString("custom_pass", "Asad1122");',
-                      'this.customPass = sp.getString("custom_pass", "Asad1122");\n        this.slot1Provider = sp.getString("slot1_prov", "ruby");\n        this.slot1Domain = sp.getString("slot1_dom", "gemail.cfd");\n        this.slot2Provider = sp.getString("slot2_prov", "baba");\n        this.slot2Domain = sp.getString("slot2_dom", "downloaderbaba.com");\n        this.requirePipLock = sp.getBoolean("req_pip_lock", false);\n        this.expectedPipPass = sp.getString("exp_pip_pass", "");\n        this.enteredPipPass = sp.getString("entered_pip_pass", "");'
+              if "stamp-cert-sha256" not in bt:
+                  bt = bt.replace(
+                      'or fn == "META-INF/MANIFEST.MF"',
+                      'or fn.startswith("META-INF/") or fn == "stamp-cert-sha256" or "code_transparency" in fn'
                   )
-                  src = src.replace(
-                      'String cm = extractJsonStr(cRaw, "client_mode");',
-                      '''if (cRaw.contains("\\"require_app_lock\\":true")) requireKeyGate = true;
-                            else if (cRaw.contains("\\"require_app_lock\\":false")) requireKeyGate = false;
-                            requirePipLock = cRaw.contains("\\"require_pip_lock\\":true");
-                            String pipP = extractJsonStr(cRaw, "pip_lock_pass");
-                            if (pipP != null && pipP.length() >= 3) { expectedPipPass = pipP; requirePipLock = true; }
-                            String s1p = extractJsonStr(cRaw, "slot1_provider"); if (s1p != null && s1p.length() >= 3) slot1Provider = s1p;
-                            String s1d = extractJsonStr(cRaw, "slot1_domain"); if (s1d != null && s1d.contains(".")) slot1Domain = s1d;
-                            String s2p = extractJsonStr(cRaw, "slot2_provider"); if (s2p != null && s2p.length() >= 3) slot2Provider = s2p;
-                            String s2d = extractJsonStr(cRaw, "slot2_domain"); if (s2d != null && s2d.contains(".")) slot2Domain = s2d;
-                            app.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
-                                .putString("slot1_prov", slot1Provider).putString("slot1_dom", slot1Domain)
-                                .putString("slot2_prov", slot2Provider).putString("slot2_dom", slot2Domain)
-                                .putBoolean("req_pip_lock", requirePipLock).putString("exp_pip_pass", expectedPipPass).apply();
-                            String cm = extractJsonStr(cRaw, "client_mode");'''
-                  )
-                  src = src.replace(
-                      'if (hudMinimized || inPipOrMini) {',
-                      '''if (!isPipMailUnlocked()) {
-            TextView lockChip = createChip(activity, "\\uD83D\\uDD12 PiP Locked (Tap for PiP Pass)", "#78350F", "#FACC15");
-            lockChip.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openPipPasswordUnlockDialog(activity); } });
-            box.addView(lockChip); root.addView(box, flp); return;
-        }
-        if (hudMinimized || inPipOrMini) {'''
-                  )
-                  src = src.replace('if (!ultraAuto) return;', 'if (!ultraAuto || !isPipMailUnlocked()) return;')
-                  src = src.replace('launchAuraAccountsCenterSmart(activity, false);', 'openDirectAccountsCenterContactOverlay(activity, true);')
-                  src = src.replace('launchAuraAccountsCenterSmart(activity, true);', 'openDirectAccountsCenterContactOverlay(activity, true);')
-                  src = src.replace('dump.contains("message meta ai")', 'dump.contains("message meta ai") || dump.contains("signing in")')
-                  src = replace_method(src, "private String generateAsadAdminDeterministicMail(", NEW_GEN_MAIL_V20.strip())
-                  src = replace_method(src, "public void fastAuthOnlyClearData(", NEW_RESET_V20.strip())
-                  open(jf, "w", encoding="utf-8").write(src)
+                  ast.parse(bt)
+                  open("scripts/build_adai_apk.py", "w", encoding="utf-8").write(bt)
 
           os.makedirs("/tmp/final_apks", exist_ok=True)
           keep_dirs = [
-              ".github", "Admin_Panel", "Logos", "admin_app_src", "keystore", "pc_adai_desktop_studio",
+              "Admin_Panel", "Logos", "admin_app_src", "keystore", "pc_adai_desktop_studio",
               "scripts", "src_common", "src_v1_clean", "src_v2_ultra", "src_v3_gemini",
               "android_forruby_asad_admin", "android_forruby_mail_studio", "android_forruby_ruby_simple",
               "pc_forruby_asad_admin", "pc_forruby_mail_studio"
@@ -357,23 +126,37 @@ jobs:
                           for f in sorted(fs):
                               fp = os.path.join(r, f)
                               bz.write(fp, fp)
-          EOF
+          print("[OK] Packed MY_AI_V20_COMPLETE_SUITE_BUNDLE.zip")
+          PYEOF
+          sed -i 's/^          //' /tmp/patch_myai_v20.py
+          python3 /tmp/patch_myai_v20.py
 
           for pair in "android_forruby_asad_admin:Asad_Admin_For_Ruby.apk" "android_forruby_mail_studio:Mail_Studio_For_Ruby.apk" "android_forruby_ruby_simple:Ruby_Simple_For_Ruby.apk"; do
-            DIR="${pair%%:*}"; OUT="${pair##*:}"
+            DIR="${pair%%:*}"
+            OUT="${pair##*:}"
             if [ -d "$DIR" ]; then
-              (cd "$DIR" && gradle assembleRelease --no-daemon)
+              echo "=== Building $OUT ==="
+              if [ -x "$DIR/gradlew" ]; then
+                (cd "$DIR" && chmod +x gradlew && ./gradlew assembleRelease --no-daemon)
+              else
+                (cd "$DIR" && gradle assembleRelease --no-daemon)
+              fi
               APK_BUILT=$(find "$DIR/app/build/outputs/apk" -name "*.apk" | head -n 1)
-              cp "$APK_BUILT" "/tmp/final_apks/$OUT"
+              if [ -n "$APK_BUILT" ] && [ -f "$APK_BUILT" ]; then
+                cp "$APK_BUILT" "/tmp/final_apks/$OUT"
+                echo "[BUILT] $OUT"
+              fi
             fi
           done
 
-          curl -fsSL -L -o /tmp/baksmali.jar "https://storage.googleapis.com/r8-releases/raw/main/third_party/smali/baksmali-2.5.2.jar" || true
-          curl -fsSL -L -o /tmp/smali.jar "https://storage.googleapis.com/r8-releases/raw/main/third_party/smali/smali-2.5.2.jar" || true
+          curl -fsSL -L -o /tmp/baksmali.jar "https://storage.googleapis.com/r8-releases/raw/main/third_party/smali/baksmali-2.5.2.jar" || curl -fsSL -L -o /tmp/baksmali.jar "https://repo1.maven.org/maven2/org/smali/baksmali/2.5.2/baksmali-2.5.2.jar" || true
+          curl -fsSL -L -o /tmp/smali.jar "https://storage.googleapis.com/r8-releases/raw/main/third_party/smali/smali-2.5.2.jar" || curl -fsSL -L -o /tmp/smali.jar "https://repo1.maven.org/maven2/org/smali/smali/2.5.2/smali-2.5.2.jar" || true
 
           ANDROID_JAR=$(ls -d "$SDK_ROOT"/platforms/android-*/android.jar | sort -V | tail -n 1)
           BUILD_TOOLS=$(ls -d "$SDK_ROOT"/build-tools/* | sort -V | tail -n 1)
-          D8="$BUILD_TOOLS/d8"; APKSIGNER="$BUILD_TOOLS/apksigner"; KS_PATH="keystore/asadwatto_v1.jks"
+          D8="$BUILD_TOOLS/d8"
+          APKSIGNER="$BUILD_TOOLS/apksigner"
+          KS_PATH="keystore/asadwatto_v1.jks"
 
           mkdir -p out/V1 out/V2 out/GEMINI b_v1 b_v2 b_gm
           javac -encoding UTF-8 -source 1.8 -target 1.8 -bootclasspath "$ANDROID_JAR" -d b_v1 src_common/com/ad/mod/*.java src_v1_clean/com/ad/mod/*.java
@@ -383,49 +166,92 @@ jobs:
           javac -encoding UTF-8 -source 1.8 -target 1.8 -bootclasspath "$ANDROID_JAR" -d b_gm src_common/com/ad/mod/*.java src_v3_gemini/com/ad/mod/*.java
           "$D8" --min-api 24 --lib "$ANDROID_JAR" --output out/GEMINI $(find b_gm -name "*.class")
 
-          python3 - << 'EOF'
-          import os, re, shutil, zipfile, subprocess
-          repo, out_base, in_dir = os.environ["REPO"], "/tmp/base_clean.apk", "/tmp/input_apk"
+          cat << 'PYEOF' > /tmp/fetch_base_myai.py
+          import os, re, shutil, subprocess, zipfile
+
+          repo = os.environ["REPO"]
+          out_base = "/tmp/base_clean.apk"
+          in_dir = "/tmp/input_apk"
           os.makedirs(in_dir, exist_ok=True)
+
           def try_dir(d):
-              if not os.path.isdir(d): return False
+              if not os.path.isdir(d):
+                  return False
               ents = [os.path.join(d, f) for f in os.listdir(d) if os.path.isfile(os.path.join(d, f))]
-              parts = sorted([p for p in ents if "part" in os.path.basename(p).lower() and not p.lower().endswith(".zip")],
-                             key=lambda x: [int(c) if c.isdigit() else c.lower() for c in re.split(r'(\d+)', os.path.basename(x))])
+              parts = sorted(
+                  [p for p in ents if "part" in os.path.basename(p).lower() and not p.lower().endswith(".zip")],
+                  key=lambda x: [int(c) if c.isdigit() else c.lower() for c in re.split(r"(\d+)", os.path.basename(x))]
+              )
               if len(parts) >= 2:
                   with open(out_base, "wb") as out_f:
-                      for p in parts: shutil.copyfileobj(open(p, "rb"), out_f)
-                  if os.path.getsize(out_base) > 30_000_000 and zipfile.is_zipfile(out_base): return True
-              apks = sorted([a for a in ents if a.lower().endswith(".apk") and os.path.getsize(a) > 40_000_000 and "admin" not in os.path.basename(a).lower()], key=os.path.getsize, reverse=True)
-              if apks and zipfile.is_zipfile(apks[0]): shutil.copy2(apks[0], out_base); return True
+                      for p in parts:
+                          with open(p, "rb") as pf:
+                              shutil.copyfileobj(pf, out_f)
+                  if os.path.getsize(out_base) > 30_000_000 and zipfile.is_zipfile(out_base):
+                      return True
+              apks = sorted(
+                  [a for a in ents if a.lower().endswith(".apk") and os.path.getsize(a) > 40_000_000 and "admin" not in os.path.basename(a).lower() and "studio" not in os.path.basename(a).lower()],
+                  key=os.path.getsize,
+                  reverse=True
+              )
+              for cand in apks:
+                  if "pro" in os.path.basename(cand).lower() or "base" in os.path.basename(cand).lower() or "clean" in os.path.basename(cand).lower():
+                      if zipfile.is_zipfile(cand):
+                          shutil.copy2(cand, out_base)
+                          return True
+              if apks and zipfile.is_zipfile(apks[0]):
+                  shutil.copy2(apks[0], out_base)
+                  return True
               return False
+
           found = try_dir("apk") or try_dir(".")
           if not found:
-              tags = subprocess.check_output(["gh", "release", "list", "--repo", repo, "--limit", "25", "--json", "tagName", "-q", ".[].tagName"], text=True).splitlines()
-              ordered = (["base-apk-vault"] if "base-apk-vault" in tags else []) + [x.strip() for x in tags if x.strip() and x.strip() != "base-apk-vault"]
+              out = subprocess.check_output(["gh", "release", "list", "--repo", repo, "--limit", "40", "--json", "tagName", "-q", ".[].tagName"], text=True)
+              tags = [x.strip() for x in out.splitlines() if x.strip()]
+              ordered = (["base-apk-vault"] if "base-apk-vault" in tags else []) + [t for t in tags if t != "base-apk-vault"]
               for t in ordered:
-                  td = os.path.join(in_dir, t); os.makedirs(td, exist_ok=True)
+                  td = os.path.join(in_dir, re.sub(r"[^A-Za-z0-9_.-]", "_", t))
+                  os.makedirs(td, exist_ok=True)
                   subprocess.run(["gh", "release", "download", t, "--repo", repo, "--dir", td, "--clobber"], check=False)
-                  if try_dir(td): found = True; break
+                  if try_dir(td):
+                      print("[FOUND BASE APK IN RELEASE]:", t)
+                      found = True
+                      break
                   shutil.rmtree(td, ignore_errors=True)
-          if not found: raise SystemExit("Base APK missing in base-apk-vault!")
-          EOF
+          print("BASE_FOUND=", found)
+          PYEOF
+          sed -i 's/^          //' /tmp/fetch_base_myai.py
+          python3 /tmp/fetch_base_myai.py
 
-          export ADAI_KS_PASS="asad1122" ADAI_KEY_ALIAS="asadwattokey" ADAI_GEMINI_DEX="out/GEMINI/classes.dex"
-          export BAKSMALI_JAR="/tmp/baksmali.jar" SMALI_JAR="/tmp/smali.jar"
-          python3 scripts/build_adai_apk.py "/tmp/base_clean.apk" "out/V1/classes.dex" "out/V2/classes.dex" "/tmp/final_apks" "$BUILD_TOOLS" "$KS_PATH"
+          if [ -f "/tmp/base_clean.apk" ]; then
+            export ADAI_KS_PASS="asad1122"
+            export ADAI_KEY_ALIAS="asadwattokey"
+            export ADAI_GEMINI_DEX="out/GEMINI/classes.dex"
+            export BAKSMALI_JAR="/tmp/baksmali.jar"
+            export SMALI_JAR="/tmp/smali.jar"
+            python3 scripts/build_adai_apk.py "/tmp/base_clean.apk" "out/V1/classes.dex" "out/V2/classes.dex" "/tmp/final_apks" "$BUILD_TOOLS" "$KS_PATH"
+          else
+            echo "WARNING: Base APK not found in releases; uploading Dedicated Client/Admin APKs + Bundle ZIP."
+          fi
 
           rm -f /tmp/final_apks/*.idsig
           for apk in /tmp/final_apks/*.apk; do
-            "$APKSIGNER" verify --verbose "$apk" >/dev/null
-            echo "VERIFIED OK: $(basename "$apk")"
+            if [ -f "$apk" ]; then
+              echo "=== Verifying $(basename "$apk") ==="
+              "$APKSIGNER" verify --verbose "$apk" | head -n 5
+            fi
           done
 
-          python3 - << 'EOF'
-          import glob, os, time, subprocess
-          repo, tag = os.environ["REPO"], os.environ["RELEASE_TAG"]
-          for fpath in sorted(glob.glob("/tmp/final_apks/*")):
-              if not os.path.isfile(fpath) or fpath.endswith(".idsig") or os.path.getsize(fpath) == 0: continue
+          cat << 'PYEOF' > /tmp/upload_myai_assets.py
+          import glob, os, subprocess, time
+
+          repo = os.environ["REPO"]
+          tag = os.environ["RELEASE_TAG"]
+          files = sorted(glob.glob("/tmp/final_apks/*"))
+          print("Uploading files:", [os.path.basename(x) for x in files])
+          for fpath in files:
+              if not os.path.isfile(fpath) or fpath.endswith(".idsig") or os.path.getsize(fpath) == 0:
+                  continue
               fname = os.path.basename(fpath)
               for attempt in range(1, 5):
                   r = subprocess.run(["gh", "release", "upload", tag, fpath, "--clobber", "--repo", repo], capture_output=True, text=True)
@@ -436,39 +262,71 @@ jobs:
                   time.sleep(2 * attempt)
               else:
                   raise SystemExit(f"Upload failed: {fname}")
-          EOF
+          PYEOF
+          sed -i 's/^          //' /tmp/upload_myai_assets.py
+          python3 /tmp/upload_myai_assets.py
           gh release edit "$RELEASE_TAG" --latest --repo "$REPO"
 
   build-myai-windows-pc:
-    needs: [prepare-myai-v20]
+    needs: [prepare-myai-release]
     runs-on: windows-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       REPO: ${{ github.repository }}
-      RELEASE_TAG: ${{ needs.prepare-myai-v20.outputs.release_tag }}
+      RELEASE_TAG: ${{ needs.prepare-myai-release.outputs.release_tag }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Build Windows EXEs
+
+      - name: Build & Upload Windows EXEs
         shell: python
         run: |
-          import glob, os, shutil, zipfile, subprocess, sys
+          import glob, os, shutil, subprocess, sys, zipfile
+
           zips = [z for z in glob.glob("*.zip") if os.path.isfile(z) and "part" not in z.lower()]
-          zips.sort(key=lambda p: (80000000000 if "v20" in p.lower() else (60000000000 if "v18" in p.lower() else 10000000000)) + os.path.getmtime(p), reverse=True)
+          zips.sort(key=lambda p: (90000000000 if "v20" in p.lower() else (60000000000 if "v18" in p.lower() else 0)) + os.path.getmtime(p), reverse=True)
           for zp in zips:
               with zipfile.ZipFile(zp, "r") as zf:
                   if any("pc_adai_studio.py" in n for n in zf.namelist()):
-                      zf.extractall("."); break
+                      zf.extractall(".")
+                      break
+
           subprocess.run([sys.executable, "-m", "pip", "install", "flask", "requests", "pywebview", "pyinstaller"], check=True)
           built = []
-          pc_dir = os.path.abspath("pc_adai_desktop_studio")
-          shutil.copy2("Admin_Panel/AD_AI_Admin_Panel.html", os.path.join(pc_dir, "AD_AI_Admin_Panel.html"))
-          subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--onefile", "--windowed",
-                          "--name", "AD_AI_Studio_PC", "--add-data", "pc_studio_ui.html;.", "--add-data", "AD_AI_Admin_Panel.html;.", "--icon", "app_icon.ico", "pc_adai_studio.py"], cwd=pc_dir, check=True)
-          built.append(os.path.join(pc_dir, "dist", "AD_AI_Studio_PC.exe"))
+
+          if os.path.isdir("pc_adai_desktop_studio"):
+              pc_dir = os.path.abspath("pc_adai_desktop_studio")
+              if os.path.exists("Admin_Panel/AD_AI_Admin_Panel.html"):
+                  shutil.copy2("Admin_Panel/AD_AI_Admin_Panel.html", os.path.join(pc_dir, "AD_AI_Admin_Panel.html"))
+              subprocess.run([
+                  sys.executable, "-m", "PyInstaller", "--noconfirm", "--onefile", "--windowed",
+                  "--name", "AD_AI_Studio_PC",
+                  "--add-data", "pc_studio_ui.html;.",
+                  "--add-data", "AD_AI_Admin_Panel.html;.",
+                  "--icon", "app_icon.ico", "pc_adai_studio.py"
+              ], cwd=pc_dir, check=True)
+              built.append(os.path.join(pc_dir, "dist", "AD_AI_Studio_PC.exe"))
+
+          for folder, entry, datas, exe_name in [
+              ("pc_forruby_asad_admin", "ultra_admin_app.py", ["ultra_admin_ui.html"], "Asad_Admin_For_Ruby"),
+              ("pc_forruby_mail_studio", "mail_app.py", ["client_ui.html", "ultra_admin_ui.html"], "Mail_Studio_For_Ruby"),
+          ]:
+              if os.path.isdir(folder):
+                  fdir = os.path.abspath(folder)
+                  cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--onefile", "--windowed", "--name", exe_name]
+                  for d in datas:
+                      if os.path.exists(os.path.join(fdir, d)):
+                          cmd += ["--add-data", f"{d};."]
+                  if os.path.exists(os.path.join(fdir, "app_icon.ico")):
+                      cmd += ["--icon", "app_icon.ico"]
+                  cmd.append(entry)
+                  subprocess.run(cmd, cwd=fdir, check=True)
+                  built.append(os.path.join(fdir, "dist", f"{exe_name}.exe"))
+
           for exe_p in built:
               subprocess.run(["gh", "release", "upload", os.environ["RELEASE_TAG"], exe_p, "--clobber", "--repo", os.environ["REPO"]], check=True)
